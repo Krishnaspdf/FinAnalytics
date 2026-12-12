@@ -1,0 +1,255 @@
+"use client";
+
+import {
+  createUserWithEmailAndPassword,
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  type User,
+} from "firebase/auth";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+
+import { createTransaction, getSummary, getTransactions, type MonthlySummary, type Transaction } from "@/lib/api";
+import { firebaseAuth, firebaseConfigured } from "@/lib/firebase";
+
+const localDateString = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+};
+const currentMonth = () => localDateString().slice(0, 7);
+const formatMoney = (paise: number) =>
+  new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(paise / 100);
+
+export function FinAnalyticsApp() {
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [isCreatingAccount, setIsCreatingAccount] = useState(false);
+  const [month, setMonth] = useState(currentMonth());
+  const [summary, setSummary] = useState<MonthlySummary | null>(null);
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [loadingData, setLoadingData] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const refresh = useCallback(async (activeUser: User, selectedMonth: string) => {
+    setLoadingData(true);
+    setError("");
+    try {
+      const [nextSummary, nextTransactions] = await Promise.all([
+        getSummary(activeUser, selectedMonth),
+        getTransactions(activeUser, selectedMonth),
+      ]);
+      setSummary(nextSummary);
+      setTransactions(nextTransactions);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not load your transactions.");
+    } finally {
+      setLoadingData(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!firebaseAuth) {
+      setAuthReady(true);
+      return;
+    }
+    return onAuthStateChanged(firebaseAuth, (nextUser) => {
+      setUser(nextUser);
+      setAuthReady(true);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (user) void refresh(user, month);
+    else {
+      setSummary(null);
+      setTransactions([]);
+    }
+  }, [user, month, refresh]);
+
+  const monthLabel = useMemo(() => {
+    const [year, number] = month.split("-").map(Number);
+    return new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric" }).format(new Date(year, number - 1, 1));
+  }, [month]);
+
+  async function handleEmailAuth(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!firebaseAuth) return;
+    setError("");
+    try {
+      if (isCreatingAccount) await createUserWithEmailAndPassword(firebaseAuth, email, password);
+      else await signInWithEmailAndPassword(firebaseAuth, email, password);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Sign-in failed.");
+    }
+  }
+
+  async function handleGoogleSignIn() {
+    if (!firebaseAuth) return;
+    setError("");
+    try {
+      await signInWithPopup(firebaseAuth, new GoogleAuthProvider());
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Google sign-in failed.");
+    }
+  }
+
+  async function handleCreateTransaction(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!user) return;
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    setSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      await createTransaction(user, {
+        transaction_date: String(form.get("date")),
+        description: String(form.get("description")),
+        amount_rupees: String(form.get("amount")),
+        direction: String(form.get("direction")) as "inflow" | "outflow",
+        category: String(form.get("category")),
+      });
+      formElement.reset();
+      setNotice("Transaction added to your ledger.");
+      await refresh(user, month);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not save the transaction.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!authReady) return <main className="center-page"><p className="muted">Loading FinAnalytics…</p></main>;
+
+  if (!firebaseConfigured || !firebaseAuth) {
+    return (
+      <main className="center-page">
+        <section className="setup-card">
+          <Brand />
+          <p className="eyebrow">Local setup</p>
+          <h1>Connect Firebase to start</h1>
+          <p className="muted">Copy <code>.env.example</code> to <code>.env.local</code> in <code>frontend/</code>, then add your Firebase web app settings. Enable Email/Password and Google providers in Firebase Authentication.</p>
+        </section>
+      </main>
+    );
+  }
+
+  if (!user) {
+    return (
+      <main className="center-page">
+        <section className="auth-card">
+          <Brand />
+          <p className="eyebrow">Your money, in focus</p>
+          <h1>{isCreatingAccount ? "Create your account" : "Welcome back"}</h1>
+          <p className="muted">A clearer view of your finances starts here.</p>
+          <button className="button button-secondary full-width" onClick={handleGoogleSignIn}>Continue with Google</button>
+          <div className="divider"><span>or continue with email</span></div>
+          <form className="form-stack" onSubmit={handleEmailAuth}>
+            <label>Email<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" required /></label>
+            <label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete={isCreatingAccount ? "new-password" : "current-password"} minLength={6} required /></label>
+            <button className="button button-primary full-width" type="submit">{isCreatingAccount ? "Create account" : "Sign in"}</button>
+          </form>
+          <button className="text-button" onClick={() => setIsCreatingAccount((value) => !value)}>
+            {isCreatingAccount ? "Already have an account? Sign in" : "New to FinAnalytics? Create an account"}
+          </button>
+          {error && <p className="error-message" role="alert">{error}</p>}
+        </section>
+      </main>
+    );
+  }
+
+  const maxCategory = Math.max(1, ...(summary?.category_totals.map((item) => item.amount_paise) ?? []));
+
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <Brand />
+        <p className="nav-label">WORKSPACE</p>
+        <nav aria-label="Main navigation">
+          <a className="nav-link active" href="#overview"><span className="nav-icon">◫</span> Overview</a>
+          <a className="nav-link" href="#transactions"><span className="nav-icon">↕</span> Transactions</a>
+          <a className="nav-link disabled" aria-disabled="true"><span className="nav-icon">◎</span> Insights <span className="soon">Soon</span></a>
+        </nav>
+        <div className="sidebar-bottom">
+          <div className="profile-row"><span className="avatar">{user.email?.[0]?.toUpperCase() ?? "U"}</span><span className="profile-email">{user.email}</span></div>
+          <button className="text-button signout" onClick={() => firebaseAuth && void signOut(firebaseAuth)}>Sign out</button>
+        </div>
+      </aside>
+
+      <main className="main-content" id="overview">
+        <header className="topbar">
+          <div><p className="eyebrow">PERSONAL FINANCE</p><h1>Overview</h1></div>
+          <label className="month-picker">Month <input type="month" value={month} onChange={(event) => setMonth(event.target.value)} aria-label="Select dashboard month" /></label>
+        </header>
+
+        {error && <p className="notice error-message" role="alert">{error}</p>}
+        {notice && <p className="notice success-message" role="status">{notice}</p>}
+
+        <section className="summary-grid" aria-label={`${monthLabel} account summary`}>
+          <SummaryCard label="Money in" amount={summary?.inflow_paise ?? 0} tone="positive" loading={loadingData} />
+          <SummaryCard label="Money out" amount={summary?.outflow_paise ?? 0} tone="neutral" loading={loadingData} />
+          <SummaryCard label="Net cash flow" amount={summary?.net_paise ?? 0} tone={(summary?.net_paise ?? 0) >= 0 ? "positive" : "negative"} loading={loadingData} />
+        </section>
+
+        <section className="content-grid">
+          <article className="panel category-panel">
+            <div className="panel-heading"><div><p className="eyebrow">SPENDING BREAKDOWN</p><h2>By category</h2></div><span className="period-chip">{monthLabel}</span></div>
+            {summary?.category_totals.length ? <div className="category-list">
+              {summary.category_totals.map((item) => <div className="category-item" key={item.category}>
+                <div className="category-meta"><span>{item.category}</span><strong>{formatMoney(item.amount_paise)}</strong></div>
+                <div className="bar-track" role="img" aria-label={`${item.category}: ${formatMoney(item.amount_paise)}`}><span className="bar-fill" style={{ width: `${Math.max(3, item.amount_paise / maxCategory * 100)}%` }} /></div>
+              </div>)}
+            </div> : <EmptyState title="Your spending will show here" body="Add a few transactions to see where your money goes." />}
+          </article>
+
+          <article className="panel quick-add-panel">
+            <div className="panel-heading"><div><p className="eyebrow">LEDGER</p><h2>Add a transaction</h2></div><span className="add-mark">＋</span></div>
+            <form className="form-stack transaction-form" onSubmit={handleCreateTransaction}>
+              <label>Description<input name="description" placeholder="e.g. Groceries" maxLength={240} required /></label>
+              <div className="form-row">
+                <label>Amount (₹)<input name="amount" type="number" min="0.01" step="0.01" placeholder="0.00" required /></label>
+                <label>Type<select name="direction"><option value="outflow">Money out</option><option value="inflow">Money in</option></select></label>
+              </div>
+              <div className="form-row">
+                <label>Date<input name="date" type="date" defaultValue={localDateString()} required /></label>
+                <label>Category<select name="category"><option>Food</option><option>Transport</option><option>Housing</option><option>Shopping</option><option>Health</option><option>Salary</option><option>Family</option><option>Other</option><option>Uncategorized</option></select></label>
+              </div>
+              <button className="button button-primary" type="submit" disabled={saving}>{saving ? "Saving…" : "Add transaction"}</button>
+            </form>
+          </article>
+        </section>
+
+        <section className="panel transactions-panel" id="transactions">
+          <div className="panel-heading"><div><p className="eyebrow">YOUR ACTIVITY</p><h2>Recent transactions</h2></div><span className="count-chip">{transactions.length} this month</span></div>
+          {transactions.length ? <div className="table-wrap"><table><thead><tr><th scope="col">Transaction</th><th scope="col">Category</th><th scope="col">Date</th><th scope="col" className="amount-cell">Amount</th></tr></thead><tbody>
+            {transactions.map((transaction) => <tr key={transaction.id}>
+              <td><div className="transaction-name"><span className={`transaction-dot ${transaction.direction}`} />{transaction.description}</div></td>
+              <td><span className="category-pill">{transaction.category}</span></td>
+              <td className="muted">{new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short" }).format(new Date(`${transaction.transaction_date}T00:00:00`))}</td>
+              <td className={`amount-cell amount-${transaction.direction}`}>{transaction.direction === "inflow" ? "+" : "−"}{formatMoney(transaction.amount_paise)}</td>
+            </tr>)}
+          </tbody></table></div> : <EmptyState title="No transactions for this month" body="Add your first transaction to bring your dashboard to life." />}
+        </section>
+        <footer className="disclaimer">FinAnalytics insights are informational and are not financial advice.</footer>
+      </main>
+    </div>
+  );
+}
+
+function Brand() {
+  return <div className="brand"><span className="brand-mark">F</span><span>Fin<span className="brand-accent">Analytics</span></span></div>;
+}
+
+function SummaryCard({ label, amount, tone, loading }: { label: string; amount: number; tone: "positive" | "negative" | "neutral"; loading: boolean }) {
+  return <article className="panel summary-card"><p className="summary-label">{label}</p><p className={`summary-value ${tone}`}>{loading ? "—" : formatMoney(amount)}</p><p className="summary-foot">INR · {tone === "positive" ? "Healthy movement" : tone === "negative" ? "Review your outflow" : "This month"}</p></article>;
+}
+
+function EmptyState({ title, body }: { title: string; body: string }) {
+  return <div className="empty-state"><span className="empty-icon">↗</span><h3>{title}</h3><p>{body}</p></div>;
+}

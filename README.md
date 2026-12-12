@@ -2,83 +2,89 @@
 
 ### Intelligent Personal Finance & Transaction Intelligence Platform
 
-**Understand your finances. Detect anomalies. Make smarter decisions.**
+India-first personal finance analytics, starting with manual transaction entry and an INR dashboard.
 
-FinAnalytics helps people understand their financial activity through transaction imports, spending analytics, unusual-activity review prompts, and later AI-powered insights. The project also evaluates GPU acceleration for financial data processing.
+## Current foundation
 
-> **Project status:** This repository currently contains project documentation only. The architecture and setup describe the planned product, not implemented components.
+- Next.js frontend with Firebase email/password and Google sign-in.
+- FastAPI API that verifies Firebase ID tokens.
+- PostgreSQL transaction ledger with amounts stored as integer paise.
+- Monthly INR inflow, outflow, net cash flow, spending categories, and transaction list.
+- Docker Compose services for PostgreSQL and Redis.
+- Dark interface following the [FinAnalytics design direction](DESIGN.md).
 
-## Product scope
+The current slice supports manual transaction entry only. PDF, CSV, and Excel imports, anomaly prompts, subscriptions, and AI features remain planned. See [MVP plan](docs/mvp-plan.md).
 
-FinAnalytics is an India-first personal finance analytics product, using INR as its initial currency, with international expansion planned later. Users can enter transactions or import bank statements and records from PDF, CSV, and Excel files. Direct bank integrations are out of scope for the initial release.
+## Local setup
 
-FinAnalytics does not move money, provide banking services, or process payments on behalf of users. Razorpay is planned for billing FinAnalytics Pro. Insights and unusual-activity alerts are informational and are not professional financial advice or definitive fraud determinations.
+### Prerequisites
 
-## Planned capabilities
+- Node.js 20.9 or newer and pnpm
+- Python 3.12
+- Docker Desktop
+- A Firebase project with Email/Password and Google sign-in enabled
+- A Firebase Admin service account for local API token verification
 
-- Google, Apple, and email/password sign-in, with protected sessions and APIs.
-- Manual transaction entry and PDF, CSV, and Excel imports, with preview, validation, duplicate detection, and user confirmation.
-- Income, expenditure, INR cash flow, category breakdown, and searchable transaction history.
-- Explainable unusual-activity prompts for unusually large or repetitive transactions, with controls for trusted family and other expected activity.
-- A free core experience plus Pro forecasting, advanced insights, budgets, and conversational AI; see [MVP plan](docs/mvp-plan.md).
-- Razorpay Pro subscription checkout, payment verification, webhooks, subscription management, and payment history.
-- CUDA C++ and RAPIDS cuDF experiments with reproducible CPU/GPU benchmarks. GPU processing remains optional to the core app.
+### 1. Configure local environment
 
-## Planned technology stack
+From the repository root:
 
-| Area | Technology |
-| --- | --- |
-| Frontend | Next.js, TypeScript, Tailwind CSS |
-| Backend API | Python, FastAPI |
-| Identity | Firebase Authentication |
-| Database and ORM | PostgreSQL, SQLAlchemy |
-| Cache and background jobs | Redis, Celery |
-| Subscription payments | Razorpay |
-| Machine learning | scikit-learn, PyTorch |
-| GPU processing | CUDA C++, NVIDIA RAPIDS/cuDF |
-| Infrastructure and CI | Docker, GitHub Actions |
-| Hosting | Cloud infrastructure; provider TBD |
-
-See [documentation index](docs/README.md), [MVP plan](docs/mvp-plan.md), and [design direction](DESIGN.md).
-
-## Planned repository layout
-
-```text
-finanalytics/
-├── frontend/
-├── backend/
-├── ai-engine/
-├── gpu-engine/
-├── infrastructure/
-├── docs/
-├── .github/
-├── .env.example
-├── DESIGN.md
-└── README.md
+```bash
+cp .env.example .env
 ```
 
-These application folders are planned and are not present yet.
+If you change `POSTGRES_PASSWORD`, update the password in `DATABASE_URL` to the same value. Keep this local-only. Set `FIREBASE_SERVICE_ACCOUNT_PATH` to the absolute path of your Firebase Admin service-account JSON file. Do not put that file in this repository.
 
-## Development setup (planned)
+Create `frontend/.env.local` with the frontend values from `.env.example`:
 
-Prerequisites: Node.js LTS, Python 3.12, pnpm, Docker Desktop, PostgreSQL, and Redis. Once application manifests exist, the intended local workflow is to configure `.env` from `.env.example`, start local services with `docker compose up -d`, run the frontend with `pnpm dev`, and start FastAPI with Uvicorn after database migrations. See [Development guide](docs/development.md); commands must be aligned with the actual manifests when implementation begins.
+```bash
+cat > frontend/.env.local <<'FRONTEND_ENV'
+NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
+NEXT_PUBLIC_FIREBASE_API_KEY=your-web-api-key
+NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=your-project.firebaseapp.com
+NEXT_PUBLIC_FIREBASE_PROJECT_ID=your-firebase-project-id
+NEXT_PUBLIC_FIREBASE_APP_ID=your-web-app-id
+FRONTEND_ENV
+```
 
-## Roadmap
+The web config is available in Firebase Console → Project settings → Your apps. Enable Email/Password and Google under Authentication → Sign-in method.
 
-- [ ] Full-stack application foundation and India/INR transaction model
-- [ ] Authentication and user-scoped data access
-- [ ] Manual entry and PDF, CSV, and Excel import
-- [ ] Dashboard and explainable anomaly review prompts
-- [ ] Pro subscriptions through Razorpay
-- [ ] Forecasting and conversational assistant
-- [ ] CUDA/RAPIDS experiments and CPU/GPU benchmarks
-- [ ] Internationalization and additional currencies
-- [ ] Cloud deployment
+### 2. Start local services
 
-## Security and privacy direction
+```bash
+docker compose up -d
+```
 
-The design calls for Firebase identity verification, backend-enforced authorization, user-scoped data access, Razorpay signature verification, idempotent webhook handling, environment-based secrets, input validation, and rate limiting. FinAnalytics will not store raw card details or bank credentials. Uploaded statements must be previewed before import, and source-file retention must be minimized. See [Security and data handling](docs/security-and-data.md).
+### 3. Start the API
 
-## License and ownership
+```bash
+cd backend
+python3.12 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+alembic upgrade head
+uvicorn app.main:app --reload
+```
 
-TBD.
+The API health endpoint is `http://localhost:8000/health`; interactive API docs are at `http://localhost:8000/docs`.
+
+### 4. Start the frontend
+
+In a second terminal, from the repository root:
+
+```bash
+cd frontend
+pnpm install
+pnpm dev
+```
+
+Open `http://localhost:3000`, create an account or sign in, then add an inflow or outflow transaction. The dashboard shows the selected month's totals and spending breakdown.
+
+## Documentation
+
+- [MVP plan](docs/mvp-plan.md)
+- [Architecture](docs/architecture.md)
+- [Development guide](docs/development.md)
+- [Security and data handling](docs/security-and-data.md)
+- [API conventions](docs/api.md)
+- [Design direction](DESIGN.md)

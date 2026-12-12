@@ -1,66 +1,60 @@
 # Development guide
 
-## Current repository state
+## Prerequisites
 
-This repository currently contains documentation only. The commands below are the planned workflow from the project brief and will need to be checked against the actual dependency manifests, scripts, and Docker Compose configuration when application code is added.
-
-## Planned prerequisites
-
-- Node.js LTS
+- Node.js 20.9 or newer and pnpm
 - Python 3.12
-- pnpm
 - Docker Desktop
-- PostgreSQL
-- Redis
+- A Firebase project with Email/Password and Google sign-in enabled
+- A Firebase Admin service account for local API token verification
 
-## Planned local setup
+## Local setup
 
-1. Clone the project repository. The final repository URL is TBD.
-2. Copy `.env.example` to `.env` and configure local values. Never commit `.env` or use production credentials locally.
-3. Start local infrastructure with `docker compose up -d`.
-4. In `frontend/`, install dependencies with `pnpm install` and start the frontend with `pnpm dev`.
-5. In `backend/`, create and activate a Python 3.12 virtual environment, install dependencies from the project's declared manifest, run `alembic upgrade head`, and start the API with `uvicorn app.main:app --reload`.
+1. Copy the root `.env.example` to `.env`. If you change `POSTGRES_PASSWORD`, also change the password in `DATABASE_URL` to match. Set `FIREBASE_SERVICE_ACCOUNT_PATH` to an absolute path outside the repository.
+2. Create `frontend/.env.local` with `NEXT_PUBLIC_API_BASE_URL` and the Firebase web app values from `.env.example`.
+3. Start PostgreSQL and Redis with `docker compose up -d`.
+4. Start the backend:
 
-Example backend environment setup:
+   ```bash
+   cd backend
+   python3.12 -m venv .venv
+   source .venv/bin/activate
+   pip install -r requirements.txt
+   alembic upgrade head
+   uvicorn app.main:app --reload
+   ```
 
-```bash
-cd backend
-python3.12 -m venv .venv
-source .venv/bin/activate
-# Install from the dependency manifest once it is committed.
-alembic upgrade head
-uvicorn app.main:app --reload
-```
+5. In another terminal, start the frontend:
 
-## Planned project layout
+   ```bash
+   cd frontend
+   pnpm install
+   pnpm dev
+   ```
 
-```text
-frontend/       Next.js, TypeScript, Tailwind CSS
-backend/        FastAPI application, SQLAlchemy models and migrations
-ai-engine/      ML and financial intelligence components
-gpu-engine/    CUDA C++ and RAPIDS workloads (planned remote execution)
-infrastructure/ Docker and deployment configuration
-docs/           Project documentation
-.github/        GitHub Actions workflows
-```
+6. Visit `http://localhost:3000`. The API health endpoint is `http://localhost:8000/health`; OpenAPI docs are at `http://localhost:8000/docs`.
 
-The folders above are planned and do not all exist yet.
+## Current implementation
 
-## Commands to define when code is added
+- `frontend/` contains a Next.js App Router app with Firebase email/password and Google sign-in.
+- `backend/` contains a FastAPI API, Firebase token verification, SQLAlchemy model, and Alembic migration.
+- `docker-compose.yml` starts PostgreSQL and Redis for local development.
+- Transactions use integer paise in PostgreSQL and INR formatting in the UI.
 
-| Task | Command/source |
+The current vertical slice supports manual entry and monthly dashboard totals. Imports, budgets, alerts, subscription billing, and AI remain future work.
+
+## Environment and secrets
+
+Never commit `.env`, `frontend/.env.local`, Firebase service-account JSON, or other credentials. Use synthetic transactions during development. The Firebase service-account file should remain outside the repository.
+
+## Common commands
+
+| Task | Command |
 | --- | --- |
-| Install dependencies | `pnpm install` in `frontend/`; backend command depends on selected manifest |
-| Start local infrastructure | `docker compose up -d` |
-| Run frontend | `pnpm dev` in `frontend/` |
-| Run backend | `uvicorn app.main:app --reload` in `backend/` |
-| Apply database migrations | `alembic upgrade head` in `backend/` |
-| Format, lint, and run checks | TBD; define in project scripts and CI |
+| Start database and Redis | `docker compose up -d` |
+| Apply backend migrations | `cd backend && alembic upgrade head` |
+| Start backend API | `cd backend && uvicorn app.main:app --reload` |
+| Start frontend | `cd frontend && pnpm dev` |
+| Build frontend | `cd frontend && pnpm build` |
 
-## Development data and secrets
-
-Use synthetic financial data during development. Keep credentials in local environment configuration backed by an approved secret-handling process; never commit secrets, raw payment credentials, or real customer data.
-
-## Contribution workflow
-
-Review requirements and changes before merge. The repository's branch, review, release, and CI policies are TBD. Document behavior and operational changes alongside implementation.
+Branch/release policy and CI requirements are TBD.

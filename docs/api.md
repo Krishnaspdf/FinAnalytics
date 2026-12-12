@@ -7,7 +7,7 @@ The product brief specifies a Python/FastAPI backend and protected APIs, but doe
 ## Planned API responsibilities
 
 - Serve user-scoped profiles, financial accounts, transactions, categories, budgets, analytics, forecasts, and anomaly insights.
-- Support manual transaction entry and CSV import workflows.
+- Support manual transaction entry and PDF, CSV, and Excel statement imports with preview, correction, confirmation, and duplicate handling.
 - Provide tool-based retrieval for the conversational assistant, scoped to the authenticated user's data.
 - Support Pro subscription checkout initiation, payment verification, subscription status, and payment history.
 - Dispatch or report background analytics work where asynchronous processing is needed.
@@ -28,14 +28,14 @@ The product brief specifies a Python/FastAPI backend and protected APIs, but doe
 - Pagination, filtering, sorting, upload limits, and rate-limit behavior.
 - Request IDs, audit events, and safe logging/redaction policy.
 - Idempotency behavior for transaction creation, imports, payment verification, and webhook events.
-- Transaction amount/currency representation, precision, and supported currency set.
-- Import preview, validation error, partial success, duplicate detection, and retry behavior.
+- INR amount representation and precision (store exact paise; expose currency explicitly); later currency expansion rules.
+- PDF/CSV/Excel parsing, OCR limits, preview, validation errors, partial success, duplicate detection, source-file deletion, and retry behavior.
 - Anomaly/forecast response semantics and model confidence/explanation fields.
 - Webhook endpoints, signature validation, replay protection, and retry strategy.
 
 ## Financial operation rules
 
-FinAnalytics is not a money-transfer service. For records and subscription operations, clearly define state transitions, duplicate-request behavior, currency/amount precision, audit events, and reconciliation rules. Never imply that an anomaly prediction is a confirmed fraud event or that an insight is professional financial advice.
+The initial market is India and the initial currency is INR. Represent amounts exactly in paise and include currency in API schemas to support later expansion. FinAnalytics is not a money-transfer service. For records and subscription operations, clearly define state transitions, duplicate-request behavior, currency/amount precision, audit events, and reconciliation rules. Never imply that an anomaly prediction is a confirmed fraud event or that an insight is professional financial advice.
 
 ## Examples
 

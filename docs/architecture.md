@@ -24,15 +24,20 @@ FinAnalytics is planned as a modular monolithic backend with a separately deploy
 
 ## Transaction intelligence pipeline
 
-1. A user submits a manual transaction or uploads a CSV.
-2. The backend validates the input and stores accepted transactions.
-3. The intelligence engine derives financial features.
-4. Machine learning models analyze patterns.
-5. Supported batch workloads may be sent to remote GPU workers.
-6. Results are persisted and exposed through user-scoped APIs.
-7. The frontend presents analytics, alerts, and forecasts.
+1. A user submits a manual transaction or uploads a PDF, CSV, or Excel statement.
+2. An import worker extracts candidate rows, validates them, detects duplicates, and returns a preview.
+3. The user reviews and confirms; only accepted rows are stored as INR transactions.
+4. The intelligence engine derives financial features.
+5. Initial review prompts use explainable user-history rules; later models can analyze patterns.
+6. Supported batch workloads may be sent to remote GPU workers.
+7. Results are persisted and exposed through user-scoped APIs.
+8. The frontend presents analytics, review prompts, and later forecasts.
 
 Exact schemas, task boundaries, consistency behavior, retry policy, and model lifecycle are TBD and should be decided during implementation.
+
+## India-first money representation
+
+The initial product operates in INR. Store monetary values exactly (planned representation: integer paise plus an ISO currency code) rather than binary floating-point values. Keep currency explicit in transaction and aggregation interfaces so later international expansion can add currencies without silently mixing amounts.
 
 ## Trust and integration boundaries
 
@@ -41,6 +46,7 @@ Exact schemas, task boundaries, consistency behavior, retry policy, and model li
 - Razorpay handles checkout for the product subscription. The platform should verify payment signatures and validate/idempotently process webhooks.
 - Remote GPU infrastructure is optional to the core product path. Define what is processed remotely, how it is protected, and how jobs fall back or fail when GPU service is unavailable.
 - There are no planned direct bank connections in the initial release.
+- Imported statements are sensitive user data. Process only necessary contents, show a preview before persistence, and minimize retention of original files.
 
 ## Deployment and operations
 

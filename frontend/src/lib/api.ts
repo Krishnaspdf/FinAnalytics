@@ -1,6 +1,6 @@
 import type { User } from "firebase/auth";
 
-const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
+const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
 
 export type Transaction = {
   id: number;
@@ -57,3 +57,83 @@ export const createTransaction = (user: User, draft: TransactionDraft) =>
     method: "POST",
     body: JSON.stringify(draft),
   });
+
+export const updateTransaction = (user: User, id: number, draft: TransactionDraft) =>
+  request<Transaction>(user, `/transactions/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(draft),
+  });
+
+export const deleteTransaction = async (user: User, id: number) => {
+  const token = await user.getIdToken();
+  const response = await fetch(`${baseUrl}/api/v1/transactions/${id}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${token}` },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new Error(body?.detail ?? `Request failed (${response.status})`);
+  }
+};
+
+export type ImportPreview = {
+  preview_id: string;
+  filename: string;
+  format: "csv" | "xlsx" | "xls" | "pdf";
+  columns: string[];
+  sample_rows: string[][];
+  total_rows: number;
+  expires_in_seconds: number;
+};
+
+export type ImportMapping = {
+  date_index: number;
+  description_index: number;
+  amount_index: number | null;
+  debit_index: number | null;
+  credit_index: number | null;
+  direction_index: number | null;
+  category_index: number | null;
+  default_direction: "inflow" | "outflow";
+};
+
+export type ImportResult = {
+  imported: number;
+  duplicates_skipped: number;
+  invalid_rows: { row: number; reason: string }[];
+  message: string;
+};
+
+async function importRequest<T>(user: User, path: string, init?: RequestInit): Promise<T> {
+  const token = await user.getIdToken();
+  const response = await fetch(`${baseUrl}/api/v1/imports${path}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${token}`, ...init?.headers },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    const detail = body?.detail;
+    const message = typeof detail === "string" ? detail : detail?.message ?? `Import failed (${response.status})`;
+    throw new Error(message);
+  }
+  if (response.status === 204) return undefined as T;
+  return response.json() as Promise<T>;
+}
+
+export const previewStatement = (user: User, file: File) => {
+  const form = new FormData();
+  form.append("file", file);
+  return importRequest<ImportPreview>(user, "/preview", { method: "POST", body: form });
+};
+
+export const confirmStatement = (user: User, previewId: string, mapping: ImportMapping, include_duplicates: boolean) =>
+  importRequest<ImportResult>(user, `/preview/${previewId}/confirm`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ mapping, include_duplicates }),
+  });
+
+export const discardStatementPreview = (user: User, previewId: string) =>
+  importRequest<void>(user, `/preview/${previewId}`, { method: "DELETE" });

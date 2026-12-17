@@ -15,18 +15,18 @@ Deliver an India-first, INR personal finance product that lets a user import or 
 ### 2. Transaction ledger and imports
 
 - Manual transaction entry with date, description/payee, amount, direction, category, and optional notes.
-- Import PDF bank statements, CSV files, and Excel workbooks (`.xlsx`; include legacy `.xls` if parser support is confirmed).
+- Import text-based PDF statements, CSV files, and Excel workbooks (`.xlsx` and legacy `.xls`). Scanned/image-only PDFs requiring OCR are not supported in this beta.
 - Show a preview before saving. Let the user map columns where needed and confirm detected dates, descriptions, debits, credits, and INR amounts.
 - Validate row-level errors and show which entries will be skipped. Detect duplicates within a file and against the user's existing records.
 - Require user confirmation before saving parsed data. A failed or cancelled import must not leave partial hidden transactions.
-- Support text-based PDFs; include OCR for scanned statement pages where practical, and clearly report unreadable pages rather than silently importing incorrect amounts.
+- Support text-based PDFs with recognizable transaction headings. For scanned/image-only PDFs or layouts that cannot be read reliably, show a clear message and ask the user to export CSV or Excel.
 - Restrict upload size and file types. Minimize source-file retention; document and implement deletion after parsing or a short, explicit recovery window.
 
 ### 3. Core dashboard
 
 - Monthly totals for money in, money out, and net cash flow in INR.
 - Category spending breakdown and monthly trend.
-- Searchable/filterable transaction list with edit and delete controls.
+- Searchable/filterable transaction list with individual edit and delete controls available to Free users; confirm before deletion.
 - Clear empty states and import status so first-time users know what to do next.
 
 ### 4. Explainable unusual-activity prompts
@@ -40,9 +40,9 @@ Deliver an India-first, INR personal finance product that lets a user import or 
 
 ### 5. Free and Pro
 
-**Free beta:** manual entry; PDF, CSV, and Excel imports; transaction history and corrections; core cash-flow/category dashboard; monthly summary; basic explainable review prompts; trusted-party controls.
+**Free beta:** manual entry; PDF, CSV, and Excel imports; individual editing and deletion of manual or imported transactions; transaction history; core cash-flow/category dashboard; monthly summary; basic explainable review prompts; trusted-party controls.
 
-**Pro:** advanced forecasts; deeper comparisons and trend insights; conversational assistant; budgets/goals; advanced anomaly patterns and configurable alerts; richer reports. Keep the file formats and access to a user's own records free. Launch Pro billing through Razorpay after the free core flow is stable. Pro pricing and fair-use limits remain open pending cost and pilot feedback.
+**Pro:** bulk transaction deletion; advanced forecasts; deeper comparisons and trend insights; conversational assistant; budgets/goals; advanced anomaly patterns and configurable alerts; richer reports. Keep file formats, individual transaction corrections, and access to a user's own records free. Launch Pro billing through Razorpay after the free core flow is stable. Pro pricing and fair-use limits remain open pending cost and pilot feedback.
 
 ## Release 2: Pro intelligence
 
@@ -58,7 +58,7 @@ Deliver an India-first, INR personal finance product that lets a user import or 
 ## MVP acceptance criteria
 
 - A user can create an account, enter transactions, and see only their own data.
-- A user can import supported PDF, CSV, and Excel statements, inspect the parsed preview, correct or reject rows, and confirm before saving.
+- A user can import supported text-based PDF, CSV, and Excel statements, inspect the parsed preview, correct the column mapping, and confirm before saving.
 - Import errors are actionable; duplicate records are identified; retrying an import does not silently create duplicate transactions.
 - The dashboard shows correct INR inflow, outflow, net, and category totals for the selected month.
 - An unusual-activity prompt names the observed pattern and provides a way to mark expected activity, including trusted family transactions.

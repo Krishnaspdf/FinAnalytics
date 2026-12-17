@@ -2,7 +2,7 @@
 
 ## Status
 
-The following describes the architecture in the FinAnalytics project brief. No application source, infrastructure configuration, or architecture diagrams are present in this repository yet, so treat this as planned design rather than deployed behavior.
+This page separates the implemented local foundation from planned product architecture. The current local app uses Next.js, Firebase Authentication, FastAPI, PostgreSQL, and Redis. The later AI, GPU, payment, and hosted deployment components below are proposals, not implemented services.
 
 ## System shape
 
@@ -26,7 +26,7 @@ FinAnalytics is planned as a modular monolithic backend with a separately deploy
 
 1. A user submits a manual transaction or uploads a PDF, CSV, or Excel statement.
 2. An import worker extracts candidate rows, validates them, detects duplicates, and returns a preview.
-3. The user reviews and confirms; only accepted rows are stored as INR transactions.
+3. The user reviews and confirms; only accepted rows are stored as INR transactions. Parsed previews are kept in Redis with a 30-minute TTL; uploaded originals are not retained.
 4. The intelligence engine derives financial features.
 5. Initial review prompts use explainable user-history rules; later models can analyze patterns.
 6. Supported batch workloads may be sent to remote GPU workers.

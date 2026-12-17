@@ -20,7 +20,13 @@ def _firebase_app():
         project_id = get_settings().firebase_project_id
         options = {"projectId": project_id} if project_id else None
         service_account_path = get_settings().firebase_service_account_path
-        credential = credentials.Certificate(service_account_path) if service_account_path else None
+        try:
+            credential = credentials.Certificate(service_account_path) if service_account_path else None
+        except FileNotFoundError:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Firebase Admin credentials are missing. Check FIREBASE_SERVICE_ACCOUNT_PATH in the root .env file.",
+            ) from None
         return initialize_app(credential=credential, options=options)
 
 

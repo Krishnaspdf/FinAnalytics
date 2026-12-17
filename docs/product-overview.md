@@ -4,7 +4,7 @@
 
 - **Name:** FinAnalytics
 - **Description:** Intelligent personal finance and transaction intelligence platform
-- **Stage:** Project planning; this repository currently contains documentation only
+- **Stage:** Early working foundation; manual transaction entry, monthly dashboard, and statement imports are implemented
 - **Product owner:** Krishnaspdf
 - **Initial market:** India
 - **Initial currency:** INR
@@ -42,12 +42,12 @@ Keep transaction ownership and core visibility free. Users should not have to pa
 | Free | Pro |
 | --- | --- |
 | Manual transaction entry and PDF, CSV, and Excel imports | Personalized monthly cash-flow forecasts |
-| Transaction search, filters, categorization, and duplicate review | Advanced period comparisons and personalized trend analysis |
+| Edit or delete individual manual and imported transactions; transaction search, filters, categorization, and duplicate review | Bulk transaction deletion and advanced period comparisons with personalized trend analysis |
 | Core income, spending, and category dashboard | Conversational financial assistant with user-scoped data retrieval |
 | Explainable rule-based unusual-activity prompts and trusted-party controls | Advanced anomaly patterns and configurable alerting |
 | Monthly summary | Budgets, goal tracking, and richer reports |
 
-Keep file formats and basic transaction access out of the paywall. Pro price, free-trial policy, and any fair-use limits are TBD and should be set after estimating Indian user willingness to pay and processing costs. Launch subscriptions through Razorpay after the core product is usable.
+Keep file formats, individual transaction corrections, and deletion of individual records out of the paywall. Bulk deletion is a Pro feature. Pro price, free-trial policy, and any fair-use limits are TBD and should be set after estimating Indian user willingness to pay and processing costs. Launch subscriptions through Razorpay after the core product is usable.
 
 ## Unusual-activity behavior
 

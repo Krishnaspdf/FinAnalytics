@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.imports import router as imports_router
 from app.api.transactions import router as transactions_router
 from app.core.config import get_settings
 
@@ -10,10 +11,11 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
 )
 app.include_router(transactions_router)
+app.include_router(imports_router)
 
 
 @app.get("/health", tags=["health"])

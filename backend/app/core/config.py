@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=REPO_ROOT / ".env", extra="ignore")
 
     database_url: str = "postgresql+psycopg://finanalytics:local_only_change_me@localhost:5432/finanalytics"
+    redis_url: str = "redis://localhost:6379/0"
     api_cors_origins: str = "http://localhost:3000"
     firebase_project_id: str = ""
     firebase_service_account_path: str = ""

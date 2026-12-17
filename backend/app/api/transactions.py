@@ -1,7 +1,7 @@
 from datetime import date
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -70,6 +70,50 @@ def create_transaction(
     db.commit()
     db.refresh(transaction)
     return transaction
+
+
+@router.put("/transactions/{transaction_id}", response_model=TransactionRead)
+def update_transaction(
+    transaction_id: int,
+    payload: TransactionCreate,
+    user_id: str = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Transaction:
+    transaction = db.scalar(
+        select(Transaction).where(
+            Transaction.id == transaction_id,
+            Transaction.user_id == user_id,
+        )
+    )
+    if transaction is None:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+    transaction.transaction_date = payload.transaction_date
+    transaction.description = payload.description
+    transaction.amount_paise = int(payload.amount_rupees * Decimal(100))
+    transaction.direction = payload.direction
+    transaction.category = payload.category
+    db.commit()
+    db.refresh(transaction)
+    return transaction
+
+
+@router.delete("/transactions/{transaction_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_transaction(
+    transaction_id: int,
+    user_id: str = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    transaction = db.scalar(
+        select(Transaction).where(
+            Transaction.id == transaction_id,
+            Transaction.user_id == user_id,
+        )
+    )
+    if transaction is None:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+    db.delete(transaction)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/summary", response_model=MonthlySummary)

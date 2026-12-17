@@ -11,7 +11,7 @@
 ## Local setup
 
 1. Copy the root `.env.example` to `.env`. If you change `POSTGRES_PASSWORD`, also change the password in `DATABASE_URL` to match. Set `FIREBASE_SERVICE_ACCOUNT_PATH` to an absolute path outside the repository.
-2. Create `frontend/.env.local` with `NEXT_PUBLIC_API_BASE_URL` and the Firebase web app values from `.env.example`.
+2. Create `frontend/.env.local` with the Firebase web app values from `.env.example`. Leave `NEXT_PUBLIC_API_BASE_URL` blank for local development; the Next.js server proxies `/api/v1` requests to `http://127.0.0.1:8000`. Set `API_INTERNAL_URL` in the frontend server environment if the API is hosted elsewhere. Set `NEXT_PUBLIC_API_BASE_URL` only when the browser should call a separately reachable API directly.
 3. Start PostgreSQL and Redis with `docker compose up -d`.
 4. Start the backend:
 
@@ -38,10 +38,10 @@
 
 - `frontend/` contains a Next.js App Router app with Firebase email/password and Google sign-in.
 - `backend/` contains a FastAPI API, Firebase token verification, SQLAlchemy model, and Alembic migration.
-- `docker-compose.yml` starts PostgreSQL and Redis for local development.
+- `docker-compose.yml` starts PostgreSQL and Redis for local development. Redis holds import previews for up to 30 minutes; source files themselves are not saved.
 - Transactions use integer paise in PostgreSQL and INR formatting in the UI.
 
-The current vertical slice supports manual entry and monthly dashboard totals. Imports, budgets, alerts, subscription billing, and AI remain future work.
+The current vertical slice supports manual entry, monthly dashboard totals, and PDF/CSV/Excel imports with a review step. Scanned PDFs requiring OCR, bank-specific layouts that do not expose a readable table, budgets, anomaly prompts, subscription billing, and AI remain future work.
 
 ## Environment and secrets
 

@@ -10,10 +10,11 @@ India-first personal finance analytics, starting with manual transaction entry a
 - FastAPI API that verifies Firebase ID tokens.
 - PostgreSQL transaction ledger with amounts stored as integer paise.
 - Monthly INR inflow, outflow, net cash flow, spending categories, and transaction list.
+- PDF, CSV, and Excel statement imports with column mapping, preview, confirmation, and duplicate skipping.
 - Docker Compose services for PostgreSQL and Redis.
 - Dark interface following the [FinAnalytics design direction](DESIGN.md).
 
-The current slice supports manual transaction entry only. PDF, CSV, and Excel imports, anomaly prompts, subscriptions, and AI features remain planned. See [MVP plan](docs/mvp-plan.md).
+The current slice supports manual entry and statement imports. Scanned PDF OCR, anomaly prompts, subscriptions, and AI features remain planned. See [MVP plan](docs/mvp-plan.md).
 
 ## Local setup
 
@@ -39,7 +40,7 @@ Create `frontend/.env.local` with the frontend values from `.env.example`:
 
 ```bash
 cat > frontend/.env.local <<'FRONTEND_ENV'
-NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
+NEXT_PUBLIC_API_BASE_URL=
 NEXT_PUBLIC_FIREBASE_API_KEY=your-web-api-key
 NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=your-project.firebaseapp.com
 NEXT_PUBLIC_FIREBASE_PROJECT_ID=your-firebase-project-id

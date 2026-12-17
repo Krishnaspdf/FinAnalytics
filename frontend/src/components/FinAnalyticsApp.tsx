@@ -9,10 +9,11 @@ import {
   signOut,
   type User,
 } from "firebase/auth";
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { createTransaction, getSummary, getTransactions, type MonthlySummary, type Transaction } from "@/lib/api";
+import { createTransaction, deleteTransaction, getSummary, getTransactions, updateTransaction, type MonthlySummary, type Transaction } from "@/lib/api";
 import { firebaseAuth, firebaseConfigured } from "@/lib/firebase";
+import { StatementImport } from "@/components/StatementImport";
 
 const localDateString = () => {
   const now = new Date();
@@ -24,7 +25,7 @@ const formatMoney = (paise: number) =>
 
 export function FinAnalyticsApp() {
   const [user, setUser] = useState<User | null>(null);
-  const [authReady, setAuthReady] = useState(false);
+  const [authReady, setAuthReady] = useState(!firebaseAuth);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [isCreatingAccount, setIsCreatingAccount] = useState(false);
@@ -35,8 +36,12 @@ export function FinAnalyticsApp() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [saving, setSaving] = useState(false);
+  const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
+  const [transactionActionId, setTransactionActionId] = useState<number | null>(null);
+  const refreshSequence = useRef(0);
 
   const refresh = useCallback(async (activeUser: User, selectedMonth: string) => {
+    const sequence = ++refreshSequence.current;
     setLoadingData(true);
     setError("");
     try {
@@ -44,32 +49,40 @@ export function FinAnalyticsApp() {
         getSummary(activeUser, selectedMonth),
         getTransactions(activeUser, selectedMonth),
       ]);
+      if (sequence !== refreshSequence.current) return;
       setSummary(nextSummary);
       setTransactions(nextTransactions);
     } catch (cause) {
+      if (sequence !== refreshSequence.current) return;
       setError(cause instanceof Error ? cause.message : "Could not load your transactions.");
     } finally {
-      setLoadingData(false);
+      if (sequence === refreshSequence.current) setLoadingData(false);
     }
   }, []);
 
   useEffect(() => {
-    if (!firebaseAuth) {
-      setAuthReady(true);
-      return;
-    }
+    if (!firebaseAuth) return;
     return onAuthStateChanged(firebaseAuth, (nextUser) => {
       setUser(nextUser);
       setAuthReady(true);
+      if (!nextUser) {
+        refreshSequence.current += 1;
+        setSummary(null);
+        setTransactions([]);
+        setLoadingData(false);
+      }
     });
   }, []);
 
   useEffect(() => {
-    if (user) void refresh(user, month);
-    else {
-      setSummary(null);
-      setTransactions([]);
-    }
+    if (!user) return;
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) void refresh(user, month);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [user, month, refresh]);
 
   const monthLabel = useMemo(() => {
@@ -125,6 +138,48 @@ export function FinAnalyticsApp() {
     }
   }
 
+  async function handleUpdateTransaction(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!user || !editingTransaction) return;
+    const form = new FormData(event.currentTarget);
+    setTransactionActionId(editingTransaction.id);
+    setError("");
+    setNotice("");
+    try {
+      await updateTransaction(user, editingTransaction.id, {
+        transaction_date: String(form.get("edit-date")),
+        description: String(form.get("edit-description")),
+        amount_rupees: String(form.get("edit-amount")),
+        direction: String(form.get("edit-direction")) as "inflow" | "outflow",
+        category: String(form.get("edit-category")),
+      });
+      setEditingTransaction(null);
+      setNotice("Transaction updated.");
+      await refresh(user, month);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not update the transaction.");
+    } finally {
+      setTransactionActionId(null);
+    }
+  }
+
+  async function handleDeleteTransaction(transaction: Transaction) {
+    if (!user || !window.confirm(`Delete “${transaction.description}” from your ledger? This cannot be undone.`)) return;
+    setTransactionActionId(transaction.id);
+    setError("");
+    setNotice("");
+    try {
+      await deleteTransaction(user, transaction.id);
+      if (editingTransaction?.id === transaction.id) setEditingTransaction(null);
+      setNotice("Transaction deleted.");
+      await refresh(user, month);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not delete the transaction.");
+    } finally {
+      setTransactionActionId(null);
+    }
+  }
+
   if (!authReady) return <main className="center-page"><p className="muted">Loading FinAnalytics…</p></main>;
 
   if (!firebaseConfigured || !firebaseAuth) {
@@ -174,6 +229,7 @@ export function FinAnalyticsApp() {
         <nav aria-label="Main navigation">
           <a className="nav-link active" href="#overview"><span className="nav-icon">◫</span> Overview</a>
           <a className="nav-link" href="#transactions"><span className="nav-icon">↕</span> Transactions</a>
+          <a className="nav-link" href="#imports"><span className="nav-icon">⇧</span> Import statement</a>
           <a className="nav-link disabled" aria-disabled="true"><span className="nav-icon">◎</span> Insights <span className="soon">Soon</span></a>
         </nav>
         <div className="sidebar-bottom">
@@ -225,14 +281,28 @@ export function FinAnalyticsApp() {
           </article>
         </section>
 
+        <StatementImport user={user} onImported={() => void refresh(user, month)} />
+
         <section className="panel transactions-panel" id="transactions">
           <div className="panel-heading"><div><p className="eyebrow">YOUR ACTIVITY</p><h2>Recent transactions</h2></div><span className="count-chip">{transactions.length} this month</span></div>
-          {transactions.length ? <div className="table-wrap"><table><thead><tr><th scope="col">Transaction</th><th scope="col">Category</th><th scope="col">Date</th><th scope="col" className="amount-cell">Amount</th></tr></thead><tbody>
+          {transactions.length ? <div className="table-wrap"><table><thead><tr><th scope="col">Transaction</th><th scope="col">Category</th><th scope="col">Date</th><th scope="col" className="amount-cell">Amount</th><th scope="col">Actions</th></tr></thead><tbody>
             {transactions.map((transaction) => <tr key={transaction.id}>
+              {editingTransaction?.id === transaction.id ? <td colSpan={5}>
+                <form className="edit-transaction-form" onSubmit={handleUpdateTransaction}>
+                  <label>Description<input name="edit-description" defaultValue={transaction.description} maxLength={240} required /></label>
+                  <label>Date<input name="edit-date" type="date" defaultValue={transaction.transaction_date} required /></label>
+                  <label>Amount (₹)<input name="edit-amount" type="number" min="0.01" step="0.01" defaultValue={(transaction.amount_paise / 100).toFixed(2)} required /></label>
+                  <label>Direction<select name="edit-direction" defaultValue={transaction.direction}><option value="outflow">Money out</option><option value="inflow">Money in</option></select></label>
+                  <label>Category<input name="edit-category" defaultValue={transaction.category} maxLength={80} required /></label>
+                  <div className="transaction-actions"><button className="button button-primary" type="submit" disabled={transactionActionId === transaction.id}>{transactionActionId === transaction.id ? "Saving…" : "Save"}</button><button className="button button-secondary" type="button" onClick={() => setEditingTransaction(null)}>Cancel</button></div>
+                </form>
+              </td> : <>
               <td><div className="transaction-name"><span className={`transaction-dot ${transaction.direction}`} />{transaction.description}</div></td>
               <td><span className="category-pill">{transaction.category}</span></td>
               <td className="muted">{new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short" }).format(new Date(`${transaction.transaction_date}T00:00:00`))}</td>
               <td className={`amount-cell amount-${transaction.direction}`}>{transaction.direction === "inflow" ? "+" : "−"}{formatMoney(transaction.amount_paise)}</td>
+              <td><div className="transaction-actions"><button className="text-button" type="button" onClick={() => setEditingTransaction(transaction)} disabled={transactionActionId === transaction.id}>Edit</button><button className="text-button danger-button" type="button" onClick={() => void handleDeleteTransaction(transaction)} disabled={transactionActionId === transaction.id}>{transactionActionId === transaction.id ? "Working…" : "Delete"}</button></div></td>
+              </>}
             </tr>)}
           </tbody></table></div> : <EmptyState title="No transactions for this month" body="Add your first transaction to bring your dashboard to life." />}
         </section>

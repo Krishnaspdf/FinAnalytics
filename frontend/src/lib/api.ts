@@ -11,6 +11,17 @@ export type Transaction = {
   category: string;
 };
 
+export type ActivityFlag = {
+  transaction_id: number;
+  transaction_date: string;
+  description: string;
+  amount_paise: number;
+  direction: "inflow" | "outflow";
+  category: string;
+  history_samples: number;
+  reasons: { code: string; text: string }[];
+};
+
 export type MonthlySummary = {
   month: string;
   currency: "INR";
@@ -51,6 +62,15 @@ export const getSummary = (user: User, month: string) =>
 
 export const getTransactions = (user: User, month: string) =>
   request<Transaction[]>(user, `/transactions?month=${month}`);
+
+export const getActivityReview = (user: User, month: string) =>
+  request<{ flags: ActivityFlag[]; preferences: { payee: string; preference: "trusted" | "recurring" }[] }>(user, `/activity-review?month=${month}`);
+
+export const saveActivityFeedback = (user: User, id: number, decision: "expected" | "not_useful", remember_as: "none" | "trusted" | "recurring", payee: string) =>
+  request<{ status: string }>(user, `/activity-review/${id}/feedback`, {
+    method: "POST",
+    body: JSON.stringify({ decision, remember_as, payee }),
+  });
 
 export const createTransaction = (user: User, draft: TransactionDraft) =>
   request<Transaction>(user, "/transactions", {

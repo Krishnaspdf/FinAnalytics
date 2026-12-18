@@ -62,6 +62,10 @@ Alerts are requests for review, never fraud verdicts. For the first release:
 
 Exact thresholds should be tuned against synthetic and pilot data before broad release.
 
+## Planned AI finance agent
+
+Plan an AI agent in the web app as a later feature; the current unusual-activity review is deterministic and does not call an AI model. The agent should summarize a user's financial activity, explain unusual-transaction signals, and help identify trusted payees or recurring payments. Any suspicious outcome must be presented as an uncertain review prompt with its supporting evidence, never as a fraud determination or an instruction to block a transaction. The agent must use only the authenticated user's records, respect trusted-payee and recurring-payment preferences, and allow users to correct or dismiss its suggestions. Keep the rule-based review available as a transparent fallback. Define privacy, retention, evaluation, and human-review requirements before connecting an AI provider.
+
 ## Roadmap
 
 - [ ] Full-stack foundation and India/INR transaction model

@@ -11,7 +11,7 @@ import {
 } from "firebase/auth";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { createTransaction, deleteTransaction, getSummary, getTransactions, updateTransaction, type MonthlySummary, type Transaction } from "@/lib/api";
+import { createTransaction, deleteTransaction, getActivityReview, getSummary, getTransactions, saveActivityFeedback, updateTransaction, type ActivityFlag, type MonthlySummary, type Transaction } from "@/lib/api";
 import { firebaseAuth, firebaseConfigured } from "@/lib/firebase";
 import { StatementImport } from "@/components/StatementImport";
 
@@ -20,6 +20,7 @@ const localDateString = () => {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 };
 const currentMonth = () => localDateString().slice(0, 7);
+const categories = ["Food", "Transport", "Housing", "Shopping", "Health", "Salary", "Family", "Other", "Uncategorized"];
 const formatMoney = (paise: number) =>
   new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(paise / 100);
 
@@ -38,6 +39,7 @@ export function FinAnalyticsApp() {
   const [saving, setSaving] = useState(false);
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
   const [transactionActionId, setTransactionActionId] = useState<number | null>(null);
+  const [activityFlags, setActivityFlags] = useState<ActivityFlag[]>([]);
   const refreshSequence = useRef(0);
 
   const refresh = useCallback(async (activeUser: User, selectedMonth: string) => {
@@ -45,13 +47,15 @@ export function FinAnalyticsApp() {
     setLoadingData(true);
     setError("");
     try {
-      const [nextSummary, nextTransactions] = await Promise.all([
+      const [nextSummary, nextTransactions, review] = await Promise.all([
         getSummary(activeUser, selectedMonth),
         getTransactions(activeUser, selectedMonth),
+        getActivityReview(activeUser, selectedMonth),
       ]);
       if (sequence !== refreshSequence.current) return;
       setSummary(nextSummary);
       setTransactions(nextTransactions);
+      setActivityFlags(review.flags);
     } catch (cause) {
       if (sequence !== refreshSequence.current) return;
       setError(cause instanceof Error ? cause.message : "Could not load your transactions.");
@@ -89,6 +93,21 @@ export function FinAnalyticsApp() {
     const [year, number] = month.split("-").map(Number);
     return new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric" }).format(new Date(year, number - 1, 1));
   }, [month]);
+
+  async function submitActivityFeedback(flag: ActivityFlag, decision: "expected" | "not_useful", rememberAs: "none" | "trusted" | "recurring" = "none") {
+    if (!user) return;
+    setTransactionActionId(flag.transaction_id);
+    setError("");
+    try {
+      await saveActivityFeedback(user, flag.transaction_id, decision, rememberAs, flag.description);
+      await refresh(user, month);
+      setNotice(rememberAs === "trusted" ? "Payee saved as trusted." : rememberAs === "recurring" ? "Payee saved as recurring." : decision === "expected" ? "Activity marked as expected." : "Feedback saved.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not save review feedback.");
+    } finally {
+      setTransactionActionId(null);
+    }
+  }
 
   async function handleEmailAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -253,6 +272,16 @@ export function FinAnalyticsApp() {
           <SummaryCard label="Net cash flow" amount={summary?.net_paise ?? 0} tone={(summary?.net_paise ?? 0) >= 0 ? "positive" : "negative"} loading={loadingData} />
         </section>
 
+        <section className="panel review-panel" id="review">
+          <div className="panel-heading"><div><p className="eyebrow">ACTIVITY CHECK</p><h2>Unusual activity review</h2></div><span className="count-chip">{activityFlags.length} to review</span></div>
+          <p className="review-explainer">Flags compare activity with your recent history and look for repeated similar payments. These are review prompts, not fraud alerts.</p>
+          {activityFlags.length ? <div className="review-list">{activityFlags.map((flag) => <article className="review-item" key={flag.transaction_id}>
+            <div className="review-title"><strong>{flag.description}</strong><span className={`amount-${flag.direction}`}>{flag.direction === "inflow" ? "+" : "−"}{formatMoney(flag.amount_paise)}</span></div>
+            <p>{flag.reasons.map((reason) => reason.text).join(" ")}{flag.history_samples < 5 ? " Limited history is available for this payee; no personal amount baseline was used." : ""}</p>
+            <div className="review-actions"><button className="button button-secondary" type="button" disabled={transactionActionId === flag.transaction_id} onClick={() => void submitActivityFeedback(flag, "expected")}>Expected</button><button className="button button-secondary" type="button" disabled={transactionActionId === flag.transaction_id} onClick={() => void submitActivityFeedback(flag, "not_useful")}>Not useful</button><button className="text-button" type="button" disabled={transactionActionId === flag.transaction_id} onClick={() => void submitActivityFeedback(flag, "expected", "trusted")}>Trust payee</button><button className="text-button" type="button" disabled={transactionActionId === flag.transaction_id} onClick={() => void submitActivityFeedback(flag, "expected", "recurring")}>Recurring</button></div>
+          </article>)}</div> : <EmptyState title="Nothing unusual to review" body="Large or frequently repeated transactions will appear here." />}
+        </section>
+
         <section className="content-grid">
           <article className="panel category-panel">
             <div className="panel-heading"><div><p className="eyebrow">SPENDING BREAKDOWN</p><h2>By category</h2></div><span className="period-chip">{monthLabel}</span></div>
@@ -274,7 +303,7 @@ export function FinAnalyticsApp() {
               </div>
               <div className="form-row">
                 <label>Date<input name="date" type="date" defaultValue={localDateString()} required /></label>
-                <label>Category<select name="category"><option>Food</option><option>Transport</option><option>Housing</option><option>Shopping</option><option>Health</option><option>Salary</option><option>Family</option><option>Other</option><option>Uncategorized</option></select></label>
+                <label>Category<select name="category">{categories.map((category) => <option key={category}>{category}</option>)}</select></label>
               </div>
               <button className="button button-primary" type="submit" disabled={saving}>{saving ? "Saving…" : "Add transaction"}</button>
             </form>
@@ -293,7 +322,7 @@ export function FinAnalyticsApp() {
                   <label>Date<input name="edit-date" type="date" defaultValue={transaction.transaction_date} required /></label>
                   <label>Amount (₹)<input name="edit-amount" type="number" min="0.01" step="0.01" defaultValue={(transaction.amount_paise / 100).toFixed(2)} required /></label>
                   <label>Direction<select name="edit-direction" defaultValue={transaction.direction}><option value="outflow">Money out</option><option value="inflow">Money in</option></select></label>
-                  <label>Category<input name="edit-category" defaultValue={transaction.category} maxLength={80} required /></label>
+                  <label>Category<select name="edit-category" defaultValue={categories.includes(transaction.category) ? transaction.category : ""} required><option value="" disabled>Select a category</option>{categories.map((category) => <option key={category}>{category}</option>)}</select></label>
                   <div className="transaction-actions"><button className="button button-primary" type="submit" disabled={transactionActionId === transaction.id}>{transactionActionId === transaction.id ? "Saving…" : "Save"}</button><button className="button button-secondary" type="button" onClick={() => setEditingTransaction(null)}>Cancel</button></div>
                 </form>
               </td> : <>

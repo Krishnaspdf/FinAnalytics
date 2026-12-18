@@ -38,6 +38,13 @@ Deliver an India-first, INR personal finance product that lets a user import or 
 - Show why a prompt appeared. Never label a transaction as fraud or block it.
 - Avoid strong conclusions for new users or categories with too little history.
 
+### Planned AI agent (documentation only)
+
+- Add an in-app agent that can summarize the user's activity, explain unusual transaction patterns, surface a cautious suspicious-activity outcome, and recognize user-confirmed trusted payees or recurring payments.
+- Keep all agent retrieval scoped to the authenticated user's records and preference data.
+- Treat model output as a review suggestion, show evidence and uncertainty, and never label an activity as confirmed fraud or block it.
+- Evaluate accuracy, privacy, retention, prompt-injection resistance, and a rule-based fallback before implementation. The current release remains rule-based; no AI provider is integrated yet.
+
 ### 5. Free and Pro
 
 **Free beta:** manual entry; PDF, CSV, and Excel imports; individual editing and deletion of manual or imported transactions; transaction history; core cash-flow/category dashboard; monthly summary; basic explainable review prompts; trusted-party controls.

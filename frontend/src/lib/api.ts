@@ -63,6 +63,22 @@ export const getSummary = (user: User, month: string) =>
 export const getTransactions = (user: User, month: string) =>
   request<Transaction[]>(user, `/transactions?month=${month}`);
 
+export type LedgerQuery = {
+  search: string;
+  category: string;
+  direction: "" | "inflow" | "outflow";
+  date_from: string;
+  date_to: string;
+  sort: "date" | "amount" | "payee";
+  order: "asc" | "desc";
+  offset: number;
+};
+
+export const getLedger = (user: User, query: LedgerQuery) => {
+  const params = new URLSearchParams(Object.entries(query).filter(([, value]) => value !== "").map(([key, value]) => [key, String(value)]));
+  return request<{ items: Transaction[]; total: number; categories: string[] }>(user, `/ledger?${params}`);
+};
+
 export const getActivityReview = (user: User, month: string) =>
   request<{ flags: ActivityFlag[]; preferences: { payee: string; preference: "trusted" | "recurring" }[] }>(user, `/activity-review?month=${month}`);
 

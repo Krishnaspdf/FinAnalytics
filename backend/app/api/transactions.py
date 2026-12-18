@@ -1,5 +1,6 @@
 from datetime import date
 from decimal import Decimal
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, select
@@ -16,6 +17,41 @@ from app.schemas.transaction import (
 )
 
 router = APIRouter(prefix="/api/v1", tags=["transactions"])
+
+
+@router.get("/ledger")
+def search_ledger(
+    search: str = Query(default="", max_length=240),
+    category: str = Query(default="", max_length=80),
+    direction: Literal["", "inflow", "outflow"] = "",
+    date_from: date | None = None,
+    date_to: date | None = None,
+    sort: Literal["date", "amount", "payee"] = "date",
+    order: Literal["asc", "desc"] = "desc",
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=100),
+    user_id: str = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    if date_from and date_to and date_from > date_to:
+        raise HTTPException(status_code=422, detail="Start date must be before end date")
+    filters = [Transaction.user_id == user_id]
+    if search.strip():
+        filters.append(Transaction.description.icontains(search.strip(), autoescape=True))
+    if category:
+        filters.append(Transaction.category == category)
+    if direction:
+        filters.append(Transaction.direction == direction)
+    if date_from:
+        filters.append(Transaction.transaction_date >= date_from)
+    if date_to:
+        filters.append(Transaction.transaction_date <= date_to)
+    column = {"date": Transaction.transaction_date, "amount": Transaction.amount_paise, "payee": func.lower(Transaction.description)}[sort]
+    ordering = column.asc() if order == "asc" else column.desc()
+    total = db.scalar(select(func.count()).select_from(Transaction).where(*filters)) or 0
+    rows = list(db.scalars(select(Transaction).where(*filters).order_by(ordering, Transaction.id.desc()).offset(offset).limit(limit)))
+    categories = list(db.scalars(select(Transaction.category).where(Transaction.user_id == user_id).distinct().order_by(Transaction.category)))
+    return {"items": [TransactionRead.model_validate(row) for row in rows], "total": total, "categories": categories}
 
 
 def month_bounds(month: str) -> tuple[date, date]:

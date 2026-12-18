@@ -11,7 +11,7 @@ import {
 } from "firebase/auth";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { createTransaction, deleteTransaction, getActivityReview, getSummary, getTransactions, saveActivityFeedback, updateTransaction, type ActivityFlag, type MonthlySummary, type Transaction } from "@/lib/api";
+import { createTransaction, deleteTransaction, getActivityReview, getLedger, getSummary, saveActivityFeedback, updateTransaction, type ActivityFlag, type LedgerQuery, type MonthlySummary, type Transaction } from "@/lib/api";
 import { firebaseAuth, firebaseConfigured } from "@/lib/firebase";
 import { StatementImport } from "@/components/StatementImport";
 
@@ -21,6 +21,7 @@ const localDateString = () => {
 };
 const currentMonth = () => localDateString().slice(0, 7);
 const categories = ["Food", "Transport", "Housing", "Shopping", "Health", "Salary", "Family", "Other", "Uncategorized"];
+const initialLedgerQuery: LedgerQuery = { search: "", category: "", direction: "", date_from: "", date_to: "", sort: "date", order: "desc", offset: 0 };
 const formatMoney = (paise: number) =>
   new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(paise / 100);
 
@@ -32,7 +33,11 @@ export function FinAnalyticsApp() {
   const [isCreatingAccount, setIsCreatingAccount] = useState(false);
   const [month, setMonth] = useState(currentMonth());
   const [summary, setSummary] = useState<MonthlySummary | null>(null);
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [ledgerQuery, setLedgerQuery] = useState<LedgerQuery>(initialLedgerQuery);
+  const [ledger, setLedger] = useState<{ items: Transaction[]; total: number; categories: string[] }>({ items: [], total: 0, categories: [] });
+  const [ledgerVersion, setLedgerVersion] = useState(0);
+  const [ledgerLoading, setLedgerLoading] = useState(false);
+  const [ledgerError, setLedgerError] = useState("");
   const [loadingData, setLoadingData] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -47,15 +52,14 @@ export function FinAnalyticsApp() {
     setLoadingData(true);
     setError("");
     try {
-      const [nextSummary, nextTransactions, review] = await Promise.all([
+      const [nextSummary, review] = await Promise.all([
         getSummary(activeUser, selectedMonth),
-        getTransactions(activeUser, selectedMonth),
         getActivityReview(activeUser, selectedMonth),
       ]);
       if (sequence !== refreshSequence.current) return;
       setSummary(nextSummary);
-      setTransactions(nextTransactions);
       setActivityFlags(review.flags);
+      setLedgerVersion((version) => version + 1);
     } catch (cause) {
       if (sequence !== refreshSequence.current) return;
       setError(cause instanceof Error ? cause.message : "Could not load your transactions.");
@@ -72,7 +76,7 @@ export function FinAnalyticsApp() {
       if (!nextUser) {
         refreshSequence.current += 1;
         setSummary(null);
-        setTransactions([]);
+        setLedger({ items: [], total: 0, categories: [] });
         setLoadingData(false);
       }
     });
@@ -88,6 +92,29 @@ export function FinAnalyticsApp() {
       cancelled = true;
     };
   }, [user, month, refresh]);
+
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      setLedgerLoading(true);
+      setLedgerError("");
+      try {
+        const result = await getLedger(user, ledgerQuery);
+        if (!cancelled) setLedger(result);
+      } catch (cause) {
+        if (!cancelled) setLedgerError(cause instanceof Error ? cause.message : "Could not load the ledger.");
+      } finally {
+        if (!cancelled) setLedgerLoading(false);
+      }
+    }, 250);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [user, ledgerQuery, ledgerVersion]);
+
+  function updateLedgerQuery(changes: Partial<LedgerQuery>) {
+    setLedgerQuery((previous) => ({ ...previous, ...changes, offset: changes.offset ?? 0 }));
+    setEditingTransaction(null);
+  }
 
   const monthLabel = useMemo(() => {
     const [year, number] = month.split("-").map(Number);
@@ -299,7 +326,7 @@ export function FinAnalyticsApp() {
               <label>Description<input name="description" placeholder="e.g. Groceries" maxLength={240} required /></label>
               <div className="form-row">
                 <label>Amount (₹)<input name="amount" type="number" min="0.01" step="0.01" placeholder="0.00" required /></label>
-                <label>Type<select name="direction"><option value="outflow">Money out</option><option value="inflow">Money in</option></select></label>
+                <label>Type<select name="direction"><option value="outflow">Outgoing</option><option value="inflow">Incoming</option></select></label>
               </div>
               <div className="form-row">
                 <label>Date<input name="date" type="date" defaultValue={localDateString()} required /></label>
@@ -313,27 +340,35 @@ export function FinAnalyticsApp() {
         <StatementImport user={user} onImported={() => void refresh(user, month)} />
 
         <section className="panel transactions-panel" id="transactions">
-          <div className="panel-heading"><div><p className="eyebrow">YOUR ACTIVITY</p><h2>Recent transactions</h2></div><span className="count-chip">{transactions.length} this month</span></div>
-          {transactions.length ? <div className="table-wrap"><table><thead><tr><th scope="col">Transaction</th><th scope="col">Category</th><th scope="col">Date</th><th scope="col" className="amount-cell">Amount</th><th scope="col">Actions</th></tr></thead><tbody>
-            {transactions.map((transaction) => <tr key={transaction.id}>
-              {editingTransaction?.id === transaction.id ? <td colSpan={5}>
-                <form className="edit-transaction-form" onSubmit={handleUpdateTransaction}>
-                  <label>Description<input name="edit-description" defaultValue={transaction.description} maxLength={240} required /></label>
-                  <label>Date<input name="edit-date" type="date" defaultValue={transaction.transaction_date} required /></label>
-                  <label>Amount (₹)<input name="edit-amount" type="number" min="0.01" step="0.01" defaultValue={(transaction.amount_paise / 100).toFixed(2)} required /></label>
-                  <label>Direction<select name="edit-direction" defaultValue={transaction.direction}><option value="outflow">Money out</option><option value="inflow">Money in</option></select></label>
-                  <label>Category<select name="edit-category" defaultValue={categories.includes(transaction.category) ? transaction.category : ""} required><option value="" disabled>Select a category</option>{categories.map((category) => <option key={category}>{category}</option>)}</select></label>
-                  <div className="transaction-actions"><button className="button button-primary" type="submit" disabled={transactionActionId === transaction.id}>{transactionActionId === transaction.id ? "Saving…" : "Save"}</button><button className="button button-secondary" type="button" onClick={() => setEditingTransaction(null)}>Cancel</button></div>
-                </form>
-              </td> : <>
-              <td><div className="transaction-name"><span className={`transaction-dot ${transaction.direction}`} />{transaction.description}</div></td>
-              <td><span className="category-pill">{transaction.category}</span></td>
-              <td className="muted">{new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short" }).format(new Date(`${transaction.transaction_date}T00:00:00`))}</td>
-              <td className={`amount-cell amount-${transaction.direction}`}>{transaction.direction === "inflow" ? "+" : "−"}{formatMoney(transaction.amount_paise)}</td>
-              <td><div className="transaction-actions"><button className="text-button" type="button" onClick={() => setEditingTransaction(transaction)} disabled={transactionActionId === transaction.id}>Edit</button><button className="text-button danger-button" type="button" onClick={() => void handleDeleteTransaction(transaction)} disabled={transactionActionId === transaction.id}>{transactionActionId === transaction.id ? "Working…" : "Delete"}</button></div></td>
-              </>}
-            </tr>)}
-          </tbody></table></div> : <EmptyState title="No transactions for this month" body="Add your first transaction to bring your dashboard to life." />}
+          <div className="panel-heading"><div><p className="eyebrow">YOUR ACTIVITY</p><h2>Transaction ledger</h2></div><span className="count-chip">{ledger.total} transactions</span></div>
+          <div className="ledger-filters">
+            <label className="ledger-search">Search payee or description<input type="search" placeholder="Search transactions" maxLength={240} value={ledgerQuery.search} onChange={(event) => updateLedgerQuery({ search: event.target.value })} /></label>
+            <label>Category<select value={ledgerQuery.category} onChange={(event) => updateLedgerQuery({ category: event.target.value })}><option value="">All categories</option>{Array.from(new Set([...categories, ...ledger.categories])).sort().map((category) => <option key={category}>{category}</option>)}</select></label>
+            <label>Direction<select value={ledgerQuery.direction} onChange={(event) => updateLedgerQuery({ direction: event.target.value as LedgerQuery["direction"] })}><option value="">All activity</option><option value="inflow">Income</option><option value="outflow">Expense</option></select></label>
+            <label>From date<input type="date" value={ledgerQuery.date_from} onChange={(event) => updateLedgerQuery({ date_from: event.target.value })} /></label>
+            <label>To date<input type="date" value={ledgerQuery.date_to} onChange={(event) => updateLedgerQuery({ date_to: event.target.value })} /></label>
+            <label>Sort by<select value={ledgerQuery.sort} onChange={(event) => updateLedgerQuery({ sort: event.target.value as LedgerQuery["sort"] })}><option value="date">Date</option><option value="amount">Amount</option><option value="payee">Payee</option></select></label>
+            <label>Order<select value={ledgerQuery.order} onChange={(event) => updateLedgerQuery({ order: event.target.value as LedgerQuery["order"] })}><option value="desc">{ledgerQuery.sort === "date" ? "Newest first" : ledgerQuery.sort === "payee" ? "Z to A" : "High to low"}</option><option value="asc">{ledgerQuery.sort === "date" ? "Oldest first" : ledgerQuery.sort === "payee" ? "A to Z" : "Low to high"}</option></select></label>
+            <button className="button button-secondary" type="button" onClick={() => { setLedgerQuery(initialLedgerQuery); setEditingTransaction(null); }}>Clear filters</button>
+          </div>
+          {ledgerError && <p className="notice error-message" role="alert">{ledgerError}</p>}
+          {ledgerLoading && <p className="muted" role="status">Loading transactions…</p>}
+          {ledger.items.length ? <div className="ledger-list">{ledger.items.map((transaction) => <article className="ledger-entry" key={transaction.id}>
+            <div className="ledger-row">
+              <div className="ledger-payee"><span className={`transaction-dot ${transaction.direction}`} /><div><strong>{transaction.description}</strong><time dateTime={transaction.transaction_date}>{new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" }).format(new Date(`${transaction.transaction_date}T00:00:00`))}</time></div></div>
+              <span className={`ledger-amount amount-${transaction.direction}`}>{transaction.direction === "inflow" ? "+" : "−"}{formatMoney(transaction.amount_paise)}</span>
+              <label className="ledger-edit-toggle"><input type="checkbox" checked={editingTransaction?.id === transaction.id} disabled={transactionActionId === transaction.id} onChange={(event) => setEditingTransaction(event.target.checked ? transaction : null)} aria-label={`Edit ${transaction.description}`} /><span>Edit</span></label>
+            </div>
+            {editingTransaction?.id === transaction.id && <form className="edit-transaction-form ledger-editor" onSubmit={handleUpdateTransaction}>
+              <label>Description<input name="edit-description" defaultValue={transaction.description} maxLength={240} required /></label>
+              <label>Date<input name="edit-date" type="date" defaultValue={transaction.transaction_date} required /></label>
+              <label>Amount (₹)<input name="edit-amount" type="number" min="0.01" step="0.01" defaultValue={(transaction.amount_paise / 100).toFixed(2)} required /></label>
+              <label>Direction<select name="edit-direction" defaultValue={transaction.direction}><option value="outflow">Outgoing</option><option value="inflow">Incoming</option></select></label>
+              <label>Category<select name="edit-category" defaultValue={categories.includes(transaction.category) ? transaction.category : ""} required><option value="" disabled>Select a category</option>{categories.map((category) => <option key={category}>{category}</option>)}</select></label>
+              <div className="transaction-actions"><button className="button button-primary" type="submit" disabled={transactionActionId === transaction.id}>Save</button><button className="button button-secondary" type="button" onClick={() => setEditingTransaction(null)}>Cancel</button><button className="text-button danger-button" type="button" disabled={transactionActionId === transaction.id} onClick={() => void handleDeleteTransaction(transaction)}>Delete</button></div>
+            </form>}
+          </article>)}</div> : !ledgerLoading && !ledgerError && <EmptyState title="No matching transactions" body="Try changing your search or filters." />}
+          <div className="ledger-pagination"><span className="muted">{ledger.total ? `${ledgerQuery.offset + 1}–${Math.min(ledgerQuery.offset + 50, ledger.total)} of ${ledger.total}` : "0 results"}</span><div className="transaction-actions"><button className="button button-secondary" disabled={ledgerQuery.offset === 0 || ledgerLoading} onClick={() => updateLedgerQuery({ offset: Math.max(0, ledgerQuery.offset - 50) })}>Previous</button><button className="button button-secondary" disabled={ledgerQuery.offset + 50 >= ledger.total || ledgerLoading} onClick={() => updateLedgerQuery({ offset: ledgerQuery.offset + 50 })}>Next</button></div></div>
         </section>
         <footer className="disclaimer">FinAnalytics insights are informational and are not financial advice.</footer>
       </main>

@@ -31,6 +31,17 @@ export type MonthlySummary = {
   category_totals: { category: string; amount_paise: number }[];
 };
 
+export type TrendMonth = {
+  month: string;
+  inflow_paise: number;
+  outflow_paise: number;
+  net_paise: number;
+  categories: Record<string, number>;
+};
+
+export const getTrends = (user: User, month: string, months: 3 | 6 | 12) =>
+  request<{ previous: TrendMonth; months: TrendMonth[] }>(user, `/trends?month=${month}&months=${months}`);
+
 export type TransactionDraft = {
   transaction_date: string;
   description: string;

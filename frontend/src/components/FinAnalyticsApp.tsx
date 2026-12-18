@@ -14,6 +14,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "re
 import { createTransaction, deleteTransaction, getActivityReview, getLedger, getSummary, saveActivityFeedback, updateTransaction, type ActivityFlag, type LedgerQuery, type MonthlySummary, type Transaction } from "@/lib/api";
 import { firebaseAuth, firebaseConfigured } from "@/lib/firebase";
 import { StatementImport } from "@/components/StatementImport";
+import { MonthlyTrends } from "@/components/MonthlyTrends";
 
 const localDateString = () => {
   const now = new Date();
@@ -298,6 +299,8 @@ export function FinAnalyticsApp() {
           <SummaryCard label="Money out" amount={summary?.outflow_paise ?? 0} tone="neutral" loading={loadingData} />
           <SummaryCard label="Net cash flow" amount={summary?.net_paise ?? 0} tone={(summary?.net_paise ?? 0) >= 0 ? "positive" : "negative"} loading={loadingData} />
         </section>
+
+        <MonthlyTrends user={user} month={month} revision={ledgerVersion} />
 
         <section className="panel review-panel" id="review">
           <div className="panel-heading"><div><p className="eyebrow">ACTIVITY CHECK</p><h2>Unusual activity review</h2></div><span className="count-chip">{activityFlags.length} to review</span></div>

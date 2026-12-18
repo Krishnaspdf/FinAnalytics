@@ -4,6 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.imports import router as imports_router
 from app.api.activity_review import router as activity_review_router
 from app.api.transactions import router as transactions_router
+from app.api.trends import router as trends_router
 from app.core.config import get_settings
 
 settings = get_settings()
@@ -18,6 +19,7 @@ app.add_middleware(
 app.include_router(transactions_router)
 app.include_router(imports_router)
 app.include_router(activity_review_router)
+app.include_router(trends_router)
 
 
 @app.get("/health", tags=["health"])

@@ -48,6 +48,7 @@ export type TransactionDraft = {
   amount_rupees: string;
   direction: "inflow" | "outflow";
   category: string;
+  remember_category?: boolean;
 };
 
 async function request<T>(user: User, path: string, init?: RequestInit): Promise<T> {
@@ -65,8 +66,18 @@ async function request<T>(user: User, path: string, init?: RequestInit): Promise
     const body = await response.json().catch(() => null);
     throw new Error(body?.detail ?? `Request failed (${response.status})`);
   }
+  if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
+
+export type CategorySuggestion = { id: number; description: string; date: string; category: string; suggestion: string | null; reason: string | null };
+export type CategoryRule = { id: number; payee: string; category: string };
+export const getCategoryReview = (user: User, scope: "uncategorized" | "all", offset: number) =>
+  request<{ items: CategorySuggestion[]; total: number; categories: string[] }>(user, `/categorization/review?scope=${scope}&offset=${offset}`);
+export const assignCategories = (user: User, assignments: { id: number; category: string }[], remember: boolean) =>
+  request<{ updated: number; rules_saved: number }>(user, "/categorization/assign", { method: "POST", body: JSON.stringify({ assignments, remember }) });
+export const getCategoryRules = (user: User) => request<CategoryRule[]>(user, "/categorization/rules");
+export const deleteCategoryRule = (user: User, id: number) => request<void>(user, `/categorization/rules/${id}`, { method: "DELETE" });
 
 export const getSummary = (user: User, month: string) =>
   request<MonthlySummary>(user, `/summary?month=${month}`);
@@ -175,11 +186,16 @@ export const previewStatement = (user: User, file: File) => {
   return importRequest<ImportPreview>(user, "/preview", { method: "POST", body: form });
 };
 
-export const confirmStatement = (user: User, previewId: string, mapping: ImportMapping, include_duplicates: boolean) =>
+export const previewStatementCategories = (user: User, previewId: string, mapping: ImportMapping) =>
+  importRequest<{ category: string; reason: string }[]>(user, `/preview/${previewId}/categories`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(mapping),
+  });
+
+export const confirmStatement = (user: User, previewId: string, mapping: ImportMapping, include_duplicates: boolean, auto_categorize: boolean) =>
   importRequest<ImportResult>(user, `/preview/${previewId}/confirm`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ mapping, include_duplicates }),
+    body: JSON.stringify({ mapping, include_duplicates, auto_categorize }),
   });
 
 export const discardStatementPreview = (user: User, previewId: string) =>

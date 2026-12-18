@@ -16,6 +16,12 @@ Files are limited to 10 MB. Excel files are limited to 20,000 rows and 80 column
 4. The user confirms the import. Rows with invalid dates or amounts are skipped and reported. Exact matches to existing transactions are skipped by default; the user can choose to include them.
 5. Accepted rows are stored as INR transactions using integer paise.
 
+## Category suggestions
+
+Automatic categorization is enabled by default during import. The preview shows suggested categories for sample rows. Saved payee rules take priority over description keyword matches. Categories supplied in the statement are preserved. Rows without a match remain Uncategorized.
+
+Use **Category review** to approve or change suggestions in bulk. Select **Remember payee categories** to apply the chosen categories to future matching payees. Saved rules can be removed in the same panel. Turning off automatic categorization during import preserves the statement categories without applying suggestions.
+
 The uploaded file is read in memory and is not written to disk or retained. Parsed row previews are temporarily stored in Redis under a per-user key with a 30-minute expiry. Cancelling deletes the preview immediately; expired previews cannot be confirmed.
 
 ## PDF limitations

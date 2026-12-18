@@ -15,6 +15,7 @@ from app.schemas.transaction import (
     TransactionCreate,
     TransactionRead,
 )
+from app.services.categorization import apply_suggestion, load_rules, remember_category
 
 router = APIRouter(prefix="/api/v1", tags=["transactions"])
 
@@ -100,8 +101,10 @@ def create_transaction(
         description=payload.description,
         amount_paise=amount_paise,
         direction=payload.direction,
-        category=payload.category,
+        category=apply_suggestion(payload.description, payload.direction, payload.category, load_rules(db, user_id)),
     )
+    if payload.remember_category:
+        remember_category(db, user_id, payload.description, payload.category)
     db.add(transaction)
     db.commit()
     db.refresh(transaction)
@@ -128,6 +131,8 @@ def update_transaction(
     transaction.amount_paise = int(payload.amount_rupees * Decimal(100))
     transaction.direction = payload.direction
     transaction.category = payload.category
+    if payload.remember_category:
+        remember_category(db, user_id, payload.description, payload.category)
     db.commit()
     db.refresh(transaction)
     return transaction

@@ -40,6 +40,7 @@ class ColumnMapping(BaseModel):
 class ImportConfirm(BaseModel):
     mapping: ColumnMapping
     include_duplicates: bool = False
+    auto_categorize: bool = True
 
 
 class ImportResult(BaseModel):

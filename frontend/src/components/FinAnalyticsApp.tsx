@@ -15,6 +15,7 @@ import { createTransaction, deleteTransaction, getActivityReview, getLedger, get
 import { firebaseAuth, firebaseConfigured } from "@/lib/firebase";
 import { StatementImport } from "@/components/StatementImport";
 import { MonthlyTrends } from "@/components/MonthlyTrends";
+import { CategoryReview } from "@/components/CategoryReview";
 
 const localDateString = () => {
   const now = new Date();
@@ -46,6 +47,7 @@ export function FinAnalyticsApp() {
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
   const [transactionActionId, setTransactionActionId] = useState<number | null>(null);
   const [activityFlags, setActivityFlags] = useState<ActivityFlag[]>([]);
+  const [activeSection, setActiveSection] = useState("overview");
   const refreshSequence = useRef(0);
 
   const refresh = useCallback(async (activeUser: User, selectedMonth: string) => {
@@ -81,6 +83,13 @@ export function FinAnalyticsApp() {
         setLoadingData(false);
       }
     });
+  }, []);
+
+  useEffect(() => {
+    const syncSection = () => setActiveSection(window.location.hash.slice(1) || "overview");
+    syncSection();
+    window.addEventListener("hashchange", syncSection);
+    return () => window.removeEventListener("hashchange", syncSection);
   }, []);
 
   useEffect(() => {
@@ -174,6 +183,7 @@ export function FinAnalyticsApp() {
         amount_rupees: String(form.get("amount")),
         direction: String(form.get("direction")) as "inflow" | "outflow",
         category: String(form.get("category")),
+        remember_category: form.has("remember-category"),
       });
       formElement.reset();
       setNotice("Transaction added to your ledger.");
@@ -199,6 +209,7 @@ export function FinAnalyticsApp() {
         amount_rupees: String(form.get("edit-amount")),
         direction: String(form.get("edit-direction")) as "inflow" | "outflow",
         category: String(form.get("edit-category")),
+        remember_category: form.has("edit-remember-category"),
       });
       setEditingTransaction(null);
       setNotice("Transaction updated.");
@@ -274,9 +285,10 @@ export function FinAnalyticsApp() {
         <Brand />
         <p className="nav-label">WORKSPACE</p>
         <nav aria-label="Main navigation">
-          <a className="nav-link active" href="#overview"><span className="nav-icon">◫</span> Overview</a>
-          <a className="nav-link" href="#transactions"><span className="nav-icon">↕</span> Transactions</a>
-          <a className="nav-link" href="#imports"><span className="nav-icon">⇧</span> Import statement</a>
+          <a className={`nav-link ${activeSection === "overview" ? "active" : ""}`} href="#overview"><span className="nav-icon">◫</span> Overview</a>
+          <a className={`nav-link ${activeSection === "transactions" ? "active" : ""}`} href="#transactions"><span className="nav-icon">↕</span> Transactions</a>
+          <a className={`nav-link ${activeSection === "category-review" ? "active" : ""}`} href="#category-review"><span className="nav-icon">▦</span> Smart categorization</a>
+          <a className={`nav-link ${activeSection === "imports" ? "active" : ""}`} href="#imports"><span className="nav-icon">⇧</span> Import statement</a>
           <a className="nav-link disabled" aria-disabled="true"><span className="nav-icon">◎</span> Insights <span className="soon">Soon</span></a>
         </nav>
         <div className="sidebar-bottom">
@@ -333,14 +345,17 @@ export function FinAnalyticsApp() {
               </div>
               <div className="form-row">
                 <label>Date<input name="date" type="date" defaultValue={localDateString()} required /></label>
-                <label>Category<select name="category">{categories.map((category) => <option key={category}>{category}</option>)}</select></label>
+                <label>Category<select name="category" defaultValue="Uncategorized"><option value="Uncategorized">Automatic</option>{categories.filter((category) => category !== "Uncategorized").map((category) => <option key={category}>{category}</option>)}</select></label>
               </div>
+              <label className="checkbox-row"><input name="remember-category" type="checkbox" /> Remember selected category for this payee</label>
               <button className="button button-primary" type="submit" disabled={saving}>{saving ? "Saving…" : "Add transaction"}</button>
             </form>
           </article>
         </section>
 
         <StatementImport user={user} onImported={() => void refresh(user, month)} />
+
+        <CategoryReview user={user} revision={ledgerVersion} onUpdated={() => void refresh(user, month)} />
 
         <section className="panel transactions-panel" id="transactions">
           <div className="panel-heading"><div><p className="eyebrow">YOUR ACTIVITY</p><h2>Transaction ledger</h2></div><span className="count-chip">{ledger.total} transactions</span></div>
@@ -368,6 +383,7 @@ export function FinAnalyticsApp() {
               <label>Amount (₹)<input name="edit-amount" type="number" min="0.01" step="0.01" defaultValue={(transaction.amount_paise / 100).toFixed(2)} required /></label>
               <label>Direction<select name="edit-direction" defaultValue={transaction.direction}><option value="outflow">Outgoing</option><option value="inflow">Incoming</option></select></label>
               <label>Category<select name="edit-category" defaultValue={categories.includes(transaction.category) ? transaction.category : ""} required><option value="" disabled>Select a category</option>{categories.map((category) => <option key={category}>{category}</option>)}</select></label>
+              <label className="checkbox-row"><input name="edit-remember-category" type="checkbox" /> Remember category for this payee</label>
               <div className="transaction-actions"><button className="button button-primary" type="submit" disabled={transactionActionId === transaction.id}>Save</button><button className="button button-secondary" type="button" onClick={() => setEditingTransaction(null)}>Cancel</button><button className="text-button danger-button" type="button" disabled={transactionActionId === transaction.id} onClick={() => void handleDeleteTransaction(transaction)}>Delete</button></div>
             </form>}
           </article>)}</div> : !ledgerLoading && !ledgerError && <EmptyState title="No matching transactions" body="Try changing your search or filters." />}

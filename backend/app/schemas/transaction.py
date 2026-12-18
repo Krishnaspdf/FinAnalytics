@@ -11,6 +11,7 @@ class TransactionCreate(BaseModel):
     amount_rupees: Decimal = Field(gt=0, max_digits=14, decimal_places=2)
     direction: Literal["inflow", "outflow"]
     category: str = Field(default="Uncategorized", min_length=1, max_length=80)
+    remember_category: bool = False
 
     @field_validator("description", "category")
     @classmethod

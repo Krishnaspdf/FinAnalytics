@@ -1,12 +1,13 @@
 "use client";
 
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import type { User } from "firebase/auth";
 
 import {
   confirmStatement,
   discardStatementPreview,
   previewStatement,
+  previewStatementCategories,
   type ImportMapping,
   type ImportPreview,
   type ImportResult,
@@ -49,6 +50,9 @@ export function StatementImport({ user, onImported }: { user: User; onImported: 
   const [mapping, setMapping] = useState<ImportMapping>(emptyMapping);
   const [useDebitCredit, setUseDebitCredit] = useState(false);
   const [includeDuplicates, setIncludeDuplicates] = useState(false);
+  const [autoCategorize, setAutoCategorize] = useState(true);
+  const [suggestions, setSuggestions] = useState<{ category: string; reason: string }[]>([]);
+  const [suggestionError, setSuggestionError] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<ImportResult | null>(null);
@@ -70,6 +74,21 @@ export function StatementImport({ user, onImported }: { user: User; onImported: 
       ? mapping.debit_index !== null || mapping.credit_index !== null
       : mapping.amount_index !== null);
 
+  useEffect(() => {
+    if (!preview || !mappingReady || !autoCategorize) return;
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      setSuggestions([]); setSuggestionError("");
+      try {
+        const result = await previewStatementCategories(user, preview.preview_id, mapping);
+        if (!cancelled) setSuggestions(result);
+      } catch (cause) {
+        if (!cancelled) setSuggestionError(cause instanceof Error ? cause.message : "Could not preview categories.");
+      }
+    }, 300);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [user, preview, mapping, mappingReady, autoCategorize]);
+
   async function handlePreview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const file = new FormData(event.currentTarget).get("statement");
@@ -81,6 +100,7 @@ export function StatementImport({ user, onImported }: { user: User; onImported: 
     setError("");
     setResult(null);
     setIncludeDuplicates(false);
+    setAutoCategorize(true);
     try {
       const next = await previewStatement(user, file);
       setPreview(next);
@@ -100,7 +120,7 @@ export function StatementImport({ user, onImported }: { user: User; onImported: 
     setBusy(true);
     setError("");
     try {
-      const completed = await confirmStatement(user, preview.preview_id, mapping, includeDuplicates);
+      const completed = await confirmStatement(user, preview.preview_id, mapping, includeDuplicates, autoCategorize);
       setResult(completed);
       setPreview(null);
       onImported();
@@ -173,9 +193,11 @@ export function StatementImport({ user, onImported }: { user: User; onImported: 
           <MappingSelect label="Category column (optional)" value={mapping.category_index} options={columnOptions} onChange={(value) => selectMapping("category_index", value)} />
           {!useDebitCredit && mapping.direction_index === null && <label className="mapping-field">Positive amounts mean<select value={mapping.default_direction} onChange={(event) => setMapping((current) => ({ ...current, default_direction: event.target.value as "inflow" | "outflow" }))}><option value="outflow">Money out</option><option value="inflow">Money in</option></select></label>}
         </div>
-        <div className="preview-table-wrap"><table><thead><tr>{preview.columns.map((column, index) => <th key={`${column}-${index}`} scope="col">{column}</th>)}</tr></thead><tbody>
-          {preview.sample_rows.map((row, rowIndex) => <tr key={rowIndex}>{preview.columns.map((_, columnIndex) => <td key={columnIndex}>{row[columnIndex] || "—"}</td>)}</tr>)}
+        <div className="preview-table-wrap"><table><thead><tr>{preview.columns.map((column, index) => <th key={`${column}-${index}`} scope="col">{column}</th>)}{autoCategorize && mappingReady && <th scope="col">Category suggestion</th>}</tr></thead><tbody>
+          {preview.sample_rows.map((row, rowIndex) => <tr key={rowIndex}>{preview.columns.map((_, columnIndex) => <td key={columnIndex}>{row[columnIndex] || "—"}</td>)}{autoCategorize && mappingReady && <td>{suggestions[rowIndex] ? `${suggestions[rowIndex].category} · ${suggestions[rowIndex].reason}` : "—"}</td>}</tr>)}
         </tbody></table></div>
+        {suggestionError && autoCategorize && <p className="import-hint" role="status">{suggestionError}</p>}
+        <label className="checkbox-row"><input type="checkbox" checked={autoCategorize} onChange={(event) => setAutoCategorize(event.target.checked)} /> Automatically categorize uncategorized rows using saved payee rules and description matches</label>
         <label className="checkbox-row"><input type="checkbox" checked={includeDuplicates} onChange={(event) => setIncludeDuplicates(event.target.checked)} /> Include rows that match existing transactions</label>
         <p className="import-hint">Rows that cannot be read will be skipped and listed after import. Amounts are treated as INR. Check the mapping and inflow/outflow choice before confirming.</p>
         {!mappingReady && <p className="import-hint" role="status">Choose date, description, and amount columns (or debit/credit columns). Each mapped field must use a different column to enable import.</p>}

@@ -15,8 +15,9 @@ from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.core.redis_store import get_redis
 from app.models.transaction import Transaction
-from app.schemas.imports import ImportConfirm, ImportResult
+from app.schemas.imports import ColumnMapping, ImportConfirm, ImportResult
 from app.services.import_parser import ImportParseError, parse_statement
+from app.services.categorization import apply_suggestion, load_rules, suggest_category
 
 router = APIRouter(prefix="/api/v1/imports", tags=["imports"])
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
@@ -198,6 +199,41 @@ def discard_preview(preview_id: str, user_id: str = Depends(get_current_user)) -
         raise HTTPException(status_code=503, detail="Temporary import storage is unavailable.") from None
 
 
+@router.post("/preview/{preview_id}/categories")
+def preview_categories(
+    preview_id: str,
+    mapping: ColumnMapping,
+    user_id: str = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    try:
+        stored = get_redis().get(_preview_key(user_id, preview_id))
+    except RedisError:
+        raise HTTPException(status_code=503, detail="Temporary import storage is unavailable.") from None
+    if stored is None:
+        raise HTTPException(status_code=404, detail="This preview expired. Upload the file again.")
+    try:
+        preview = json.loads(stored)
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=410, detail="This preview is no longer available.") from None
+    indices = [value for value in mapping.model_dump().values() if isinstance(value, int)]
+    if any(index >= len(preview["columns"]) for index in indices):
+        raise HTTPException(status_code=422, detail="A mapped column is not in this file.")
+    rules = load_rules(db, user_id)
+    results = []
+    for row in preview["rows"][:10]:
+        try:
+            item = _normalize_row(row, mapping.model_dump())
+            if item["category"].casefold() != "uncategorized":
+                results.append({"category": item["category"], "reason": "Statement category"})
+            else:
+                category, reason = suggest_category(item["description"], item["direction"], rules)
+                results.append({"category": category or "Uncategorized", "reason": reason or "No match"})
+        except (ValueError, InvalidOperation):
+            results.append({"category": "Uncategorized", "reason": "Invalid row"})
+    return results
+
+
 @router.post("/preview/{preview_id}/confirm", response_model=ImportResult)
 def confirm_import(
     preview_id: str,
@@ -259,6 +295,7 @@ def confirm_import(
 
     imported = 0
     duplicates_skipped = 0
+    category_rules = load_rules(db, user_id) if payload.auto_categorize else {}
     for _, item in valid:
         fingerprint = _fingerprint(
             item["transaction_date"], item["description"], item["amount_paise"], item["direction"]
@@ -266,6 +303,8 @@ def confirm_import(
         if fingerprint in seen and not payload.include_duplicates:
             duplicates_skipped += 1
             continue
+        if payload.auto_categorize:
+            item["category"] = apply_suggestion(item["description"], item["direction"], item["category"], category_rules)
         db.add(Transaction(user_id=user_id, **item))
         imported += 1
         seen.add(fingerprint)

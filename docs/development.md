@@ -2,29 +2,31 @@
 
 ## Prerequisites
 
+- Go 1.26 or newer
 - Node.js 20.9 or newer and pnpm
-- Python 3.12
-- Docker Desktop
-- A Firebase project with Email/Password and Google sign-in enabled
-- A Firebase Admin service account for local API token verification
+- A MongoDB connection string (Atlas or local)
+- Docker Desktop, only if you want to run with Compose
 
 ## Local setup
 
-1. Copy the root `.env.example` to `.env`. If you change `POSTGRES_PASSWORD`, also change the password in `DATABASE_URL` to match. Set `FIREBASE_SERVICE_ACCOUNT_PATH` to an absolute path outside the repository.
-2. Create `frontend/.env.local` with the Firebase web app values from `.env.example`. Leave `NEXT_PUBLIC_API_BASE_URL` blank for local development; the Next.js server proxies `/api/v1` requests to `http://127.0.0.1:8000`. Set `API_INTERNAL_URL` in the frontend server environment if the API is hosted elsewhere. Set `NEXT_PUBLIC_API_BASE_URL` only when the browser should call a separately reachable API directly.
-3. Start PostgreSQL and Redis with `docker compose up -d`.
-4. Start the backend:
+1. Copy the root `.env.example` to `.env` and fill in `MONGODB_URI`. The repo already has a test Atlas URI in `.env` for development; rotate the password before using it for anything real.
+2. Generate the two secrets and put them in `.env`:
+
+   ```bash
+   openssl rand -base64 48   # JWT_SECRET
+   openssl rand -base64 48   # PASSWORD_PEPPER
+   ```
+
+   `PASSWORD_PEPPER` must never change once real users exist — every stored password depends on it.
+3. Start the API:
 
    ```bash
    cd backend
-   python3.12 -m venv .venv
-   source .venv/bin/activate
-   pip install -r requirements.txt
-   alembic upgrade head
-   uvicorn app.main:app --reload
+   go run .
    ```
 
-5. In another terminal, start the frontend:
+   It listens on `http://localhost:8000` (`GET /health`). Run `go test ./...` for the hashing, session, and email-validation tests.
+4. In another terminal, start the frontend:
 
    ```bash
    cd frontend
@@ -32,29 +34,42 @@
    pnpm dev
    ```
 
-6. Visit `http://localhost:3000`. The API health endpoint is `http://localhost:8000/health`; OpenAPI docs are at `http://localhost:8000/docs`.
+5. Visit `http://localhost:3000`. The nav's **Get started** opens the auth modal; `/login` and `/login?mode=signup` deep-link into it. `/app` currently renders a placeholder.
+
+The frontend never calls the Go API directly from the browser. `frontend/next.config.ts` proxies `/api/v1/*` to `API_INTERNAL_URL` (default `http://127.0.0.1:8000`), so the `fa_session` cookie stays first-party and no CORS exchange happens in the browser.
+
+## Running with Docker
+
+```bash
+docker compose up --build
+```
+
+Compose starts Redis, the Go API (distroless image) and the Next dev server. Mongo stays remote (the URI in `.env` is read by the API container).
 
 ## Current implementation
 
-- `frontend/` contains a Next.js App Router app with Firebase email/password and Google sign-in.
-- `backend/` contains a FastAPI API, Firebase token verification, SQLAlchemy model, and Alembic migration.
-- `docker-compose.yml` starts PostgreSQL and Redis for local development. Redis holds import previews for up to 30 minutes; source files themselves are not saved.
-- Transactions use integer paise in PostgreSQL and INR formatting in the UI.
+- `backend/` is a Go HTTP API on `net/http` using the official MongoDB driver. It exposes `/health` and the auth routes. Passwords are hashed with Argon2id (per-password random salt) and peppered with a server secret; sessions are JWTs in httpOnly cookies.
+- `frontend/` is a Next.js App Router app. `/` is a scroll-driven cinematic landing (`src/components/landing/`); the auth modal (`src/components/auth/`) handles signup and sign-in. `/app` is a placeholder until the dashboard is rebuilt.
+- `docker-compose.yml` runs Redis, the Go API, and the Next dev server. Postgres is reserved for payments and is not in Compose yet.
 
-The current vertical slice supports manual entry, monthly dashboard totals, and PDF/CSV/Excel imports with a review step. Scanned PDFs requiring OCR, bank-specific layouts that do not expose a readable table, budgets, anomaly prompts, subscription billing, and AI remain future work.
+The earlier ledger, imports, trends, categorisation and activity-review endpoints were Python code and have been removed. They need rebuilding in Go. See [ADR 0001](decisions/0001-go-mongo-stack.md).
 
 ## Environment and secrets
 
-Never commit `.env`, `frontend/.env.local`, Firebase service-account JSON, or other credentials. Use synthetic transactions during development. The Firebase service-account file should remain outside the repository.
+Never commit `.env` or `frontend/.env.local`. The repo's `.gitignore` already excludes them. If you rotate the Mongo password, update `.env` immediately — anyone running the API against a dead URI will see a startup error, which is intentional.
 
 ## Common commands
 
 | Task | Command |
 | --- | --- |
-| Start database and Redis | `docker compose up -d` |
-| Apply backend migrations | `cd backend && alembic upgrade head` |
-| Start backend API | `cd backend && uvicorn app.main:app --reload` |
+| Start Redis (optional) | `docker compose up -d redis` |
+| Run API | `cd backend && go run .` |
+| Run API tests | `cd backend && go test ./...` |
+| Vet Go code | `cd backend && go vet ./...` |
+| Build API binary | `cd backend && go build -o /tmp/fa-api .` |
 | Start frontend | `cd frontend && pnpm dev` |
+| Typecheck frontend | `cd frontend && pnpm exec tsc --noEmit` |
 | Build frontend | `cd frontend && pnpm build` |
+| Everything in one shot | `docker compose up --build` |
 
-Branch/release policy and CI requirements are TBD.
+Branch policy and CI are TBD.

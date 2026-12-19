@@ -1,4 +1,6 @@
-import type { User } from "firebase/auth";
+import type { User } from "@/lib/auth";
+
+// Auth rides on the httpOnly session cookie; `user` params remain so callers stay explicit about needing a session.
 
 const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
 
@@ -51,13 +53,11 @@ export type TransactionDraft = {
   remember_category?: boolean;
 };
 
-async function request<T>(user: User, path: string, init?: RequestInit): Promise<T> {
-  const token = await user.getIdToken();
+async function request<T>(_user: User, path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${baseUrl}/api/v1${path}`, {
     ...init,
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
       ...init?.headers,
     },
     cache: "no-store",
@@ -122,11 +122,9 @@ export const updateTransaction = (user: User, id: number, draft: TransactionDraf
     body: JSON.stringify(draft),
   });
 
-export const deleteTransaction = async (user: User, id: number) => {
-  const token = await user.getIdToken();
+export const deleteTransaction = async (_user: User, id: number) => {
   const response = await fetch(`${baseUrl}/api/v1/transactions/${id}`, {
     method: "DELETE",
-    headers: { Authorization: `Bearer ${token}` },
     cache: "no-store",
   });
   if (!response.ok) {
@@ -163,11 +161,10 @@ export type ImportResult = {
   message: string;
 };
 
-async function importRequest<T>(user: User, path: string, init?: RequestInit): Promise<T> {
-  const token = await user.getIdToken();
+async function importRequest<T>(_user: User, path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${baseUrl}/api/v1/imports${path}`, {
     ...init,
-    headers: { Authorization: `Bearer ${token}`, ...init?.headers },
+    headers: init?.headers,
     cache: "no-store",
   });
   if (!response.ok) {

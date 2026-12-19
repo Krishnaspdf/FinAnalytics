@@ -1,5 +1,10 @@
-import { FinAnalyticsApp } from "@/components/FinAnalyticsApp";
+import { AuthModalProvider } from "@/components/auth/AuthModal";
+import { FinLanding } from "@/components/landing/FinLanding";
 
 export default function Home() {
-  return <FinAnalyticsApp />;
+  return (
+    <AuthModalProvider>
+      <FinLanding />
+    </AuthModalProvider>
+  );
 }

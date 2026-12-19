@@ -1,6 +1,6 @@
 "use client";
 
-import type { User } from "firebase/auth";
+import type { User } from "@/lib/auth";
 import { useEffect, useState } from "react";
 import { assignCategories, deleteCategoryRule, getCategoryReview, getCategoryRules, type CategoryRule, type CategorySuggestion } from "@/lib/api";
 

@@ -1,5 +1,7 @@
 # Statement imports
 
+> **Status (Dec 2026):** the import endpoints were part of the earlier Python/FastAPI backend and have been removed with the stack change to Go + MongoDB. The rules below are the specification the Go rebuild should match; none of these routes exist today.
+
 ## Supported files
 
 - CSV (`.csv`), including comma-, semicolon-, tab-, or pipe-delimited files.
@@ -34,4 +36,4 @@ The importer compares date, normalized description, amount, and direction agains
 
 ## Local requirement
 
-Redis must be running for imports. From the repository root, start it with `docker compose up -d`; the API uses `REDIS_URL` from the root `.env`.
+Redis must be running for imports. From the repository root, start it with `docker compose up -d redis`; the Go rebuild will read `REDIS_URL` from the root `.env` the same way.

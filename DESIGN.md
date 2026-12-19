@@ -1,5 +1,10 @@
 # FinAnalytics interface design direction
 
+> **Scope note (Dec 2026):** this document has two layers now.
+>
+> 1. **Dashboard / product UI** — the near-black, data-dense workspace described below. Still the target for `/app` when the ledger returns.
+> 2. **Marketing + auth** — a scroll-driven cinematic landing and a liquid-glass auth modal, both in teal. Those rules live in the [Landing + auth surfaces](#landing--auth-surfaces) section at the bottom. Don't apply landing motion / liquid-glass panels inside the dashboard, and don't apply the dashboard's flat panels to the landing.
+
 ## Design intent
 
 Build a dark, precise personal-finance workspace. Use a near-black foundation, clear data hierarchy, and green for positive financial movement. The interface should feel calm and trustworthy, with dense data kept readable and every chart legible without relying on color alone.
@@ -61,3 +66,69 @@ Green must not imply “safe” or “verified” for anomaly detection. Pair ch
 4. Add import preview and correction flow.
 5. Add explainable review prompts and trusted-payee controls.
 6. Add Pro upgrade surfaces only after entitlement behavior is defined.
+
+## Landing + auth surfaces
+
+A separate visual language for the marketing landing (`/`, `/login`) and the auth modal. The dashboard rules above still apply inside `/app`.
+
+### Intent
+
+Cinematic, scroll-driven, teal. Each pinned scene is a product mechanic made visible: a 3D rupee coin that gives way to a particle scatter into category bars, a paper statement whose rows lift off and rename themselves, a 12-month carousel of cards, a spending line with recurring red spikes and a live-feeling alert card, and a teal-horizon finale. Grain and a soft vignette sit on top of everything. No glitch or chromatic-aberration FX.
+
+### References not to copy
+
+- `../portfolio-2` (Rishab's portfolio cinema engine) and `../Nept-Cloud-v2` (Nept Cloud landing). Use only for energy and quality bar — never for structure, class names, copy voice, or distinctive visual choices. Nept Cloud is a public product and a 1:1 clone would hurt both brands.
+
+### Color
+
+- Background: `#04100e` / `#000`.
+- Teal: `#14b8a6` (base), `#5eead4` (highlight), `#0f766e` (shadow).
+- Signal red (recurring charges, warnings): `#ff6b6b`.
+- Ink: `#eafffa`; muted: `rgb(234 255 250 / 0.6)`; faint: `rgb(234 255 250 / 0.32)`.
+- No amber accents on the landing — that's Nept Cloud's palette signature.
+
+### Type
+
+- Display: Space Grotesk, 300–500 weight, tracking around `-0.035em`. Used for shot titles and figures.
+- Body: Inter.
+- Mono: JetBrains Mono for raw bank narration, date stamps, and small labels.
+- The old `Instrument Serif` italic-for-emphasis pattern is a portfolio-2 / Nept tell — do not reuse here.
+
+### Motion signatures
+
+- Scroll owner: Lenis smooth scroll (`lerp: 0.085`); scenes use framer-motion `useScroll` with `offset: ["start start", "end end"]` on a `position: sticky` pin.
+- Opening scene: a 3D rupee coin under a letterboxed spotlight, floating dust, modest scale-in (<2×), fade-out into a teal flash. The old 7× zoom caused hover glitches on the navbar — keep the cap.
+- Scenes are decorative: the pinned backdrops and product mocks set `pointer-events: none` so they never steal hovers from the nav.
+- `contain: paint` on every pinned scene so 3D content can't escape its section's clipping.
+
+### Liquid glass
+
+The reusable primitives live in `frontend/src/components/landing/LiquidGlass.tsx`: `GlassNav`, `GlassButton`, `GlassPanel`. Each uses three stacked layers inside one container — a backdrop-blurred refract layer (plus an SVG `feTurbulence + feDisplacementMap` filter on Chromium for a subtle bending effect), a soft white tint layer, and an inner shine with a cursor-tracking highlight. Firefox and Safari get frosted glass without the bend; both look fine.
+
+**The refract filter is off on the fixed navbar** — a wide, always-visible bar re-rasterises the whole backdrop every frame and Chrome intermittently drops it. Buttons elsewhere keep the full effect.
+
+### Auth modal
+
+- Near-solid dark teal panel (~96% opacity) over a darkened, blurred backdrop. The modal is not a glass pane you can see through.
+- Floating labels, inline field errors, a password show/hide toggle, a Caps Lock warning, and a strength meter on signup.
+- The Sign in / Create account tab uses a `motion.span` with a shared `layoutId` so the teal glass pill slides between tabs. CSS selectors must scope to labels only (`.am__tab > span:not(.am__pill)`); styling both the label and the pill with `.am__tab span` collapses the indicator.
+- The stateful submit button progresses idle → spinner with light sweep → shrinks to a circle with a drawing checkmark → opens `/app`. Errors shake the button red.
+- Dispatches `fa:scroll-lock` events so Lenis pauses while the modal is open.
+
+### What belongs where
+
+- `src/app/page.tsx` — landing + modal provider.
+- `src/app/login/page.tsx` — same landing with the modal open (`?mode=signup` for the create-account tab).
+- `src/components/landing/` — scene components, liquid-glass primitives, and the landing stylesheet.
+- `src/components/auth/` — modal, stateful button, and auth stylesheet.
+- `src/app/app/` — placeholder dashboard today; this is where the dashboard design rules at the top of this document apply.
+
+### Hands-off list
+
+Things that previously caused rejections and should not come back:
+
+- Eyebrow labels, "Chapter I" / "Scene 01" captions, glitch/chromatic-aberration/scanline post FX.
+- Centered-hero + feature-card-grid + 3-stat-row template shape.
+- Generic three.js scenes (particles / tunnels / bar cities) with no product meaning.
+- Instrument Serif italics on random words, `{curly-brace}` emphasis, "that is the job. we do it well." sentence rhythm.
+- The 7× coin zoom in the opening scene.

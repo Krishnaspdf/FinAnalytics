@@ -1,21 +1,25 @@
 "use client";
 
-import {
-  createUserWithEmailAndPassword,
-  GoogleAuthProvider,
-  onAuthStateChanged,
-  signInWithEmailAndPassword,
-  signInWithPopup,
-  signOut,
-  type User,
-} from "firebase/auth";
+import { useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  LayoutGrid, ArrowLeftRight, Sparkles, Upload, Lightbulb, LogOut,
+  TrendingUp, TrendingDown, Wallet, Plus, Search, AlertTriangle, ArrowUpRight, ArrowDownRight,
+} from "lucide-react";
 
-import { createTransaction, deleteTransaction, getActivityReview, getLedger, getSummary, saveActivityFeedback, updateTransaction, type ActivityFlag, type LedgerQuery, type MonthlySummary, type Transaction } from "@/lib/api";
-import { firebaseAuth, firebaseConfigured } from "@/lib/firebase";
+import {
+  createTransaction, deleteTransaction, getActivityReview, getLedger, getSummary,
+  saveActivityFeedback, updateTransaction,
+  type ActivityFlag, type LedgerQuery, type MonthlySummary, type Transaction,
+} from "@/lib/api";
+import { currentUser, logout, type User } from "@/lib/auth";
 import { StatementImport } from "@/components/StatementImport";
 import { MonthlyTrends } from "@/components/MonthlyTrends";
 import { CategoryReview } from "@/components/CategoryReview";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { Input, Select, Label } from "@/components/ui/Input";
+import { cn } from "@/lib/cn";
 
 const localDateString = () => {
   const now = new Date();
@@ -26,13 +30,13 @@ const categories = ["Food", "Transport", "Housing", "Shopping", "Health", "Salar
 const initialLedgerQuery: LedgerQuery = { search: "", category: "", direction: "", date_from: "", date_to: "", sort: "date", order: "desc", offset: 0 };
 const formatMoney = (paise: number) =>
   new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(paise / 100);
+const formatMoneyNoSymbol = (paise: number) =>
+  new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(paise / 100);
 
 export function FinAnalyticsApp() {
+  const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
-  const [authReady, setAuthReady] = useState(!firebaseAuth);
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [isCreatingAccount, setIsCreatingAccount] = useState(false);
+  const [authReady, setAuthReady] = useState(false);
   const [month, setMonth] = useState(currentMonth());
   const [summary, setSummary] = useState<MonthlySummary | null>(null);
   const [ledgerQuery, setLedgerQuery] = useState<LedgerQuery>(initialLedgerQuery);
@@ -62,7 +66,7 @@ export function FinAnalyticsApp() {
       if (sequence !== refreshSequence.current) return;
       setSummary(nextSummary);
       setActivityFlags(review.flags);
-      setLedgerVersion((version) => version + 1);
+      setLedgerVersion((v) => v + 1);
     } catch (cause) {
       if (sequence !== refreshSequence.current) return;
       setError(cause instanceof Error ? cause.message : "Could not load your transactions.");
@@ -72,35 +76,35 @@ export function FinAnalyticsApp() {
   }, []);
 
   useEffect(() => {
-    if (!firebaseAuth) return;
-    return onAuthStateChanged(firebaseAuth, (nextUser) => {
-      setUser(nextUser);
-      setAuthReady(true);
-      if (!nextUser) {
-        refreshSequence.current += 1;
-        setSummary(null);
-        setLedger({ items: [], total: 0, categories: [] });
-        setLoadingData(false);
-      }
-    });
-  }, []);
+    let cancelled = false;
+    currentUser()
+      .then((me) => {
+        if (cancelled) return;
+        if (!me) { router.replace("/login"); return; }
+        setUser(me);
+        setAuthReady(true);
+      })
+      .catch(() => { if (!cancelled) router.replace("/login"); });
+    return () => { cancelled = true; };
+  }, [router]);
+
+  async function signOutAndLeave() {
+    await logout().catch(() => undefined);
+    router.replace("/");
+  }
 
   useEffect(() => {
-    const syncSection = () => setActiveSection(window.location.hash.slice(1) || "overview");
-    syncSection();
-    window.addEventListener("hashchange", syncSection);
-    return () => window.removeEventListener("hashchange", syncSection);
+    const sync = () => setActiveSection(window.location.hash.slice(1) || "overview");
+    sync();
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
   }, []);
 
   useEffect(() => {
     if (!user) return;
     let cancelled = false;
-    queueMicrotask(() => {
-      if (!cancelled) void refresh(user, month);
-    });
-    return () => {
-      cancelled = true;
-    };
+    queueMicrotask(() => { if (!cancelled) void refresh(user, month); });
+    return () => { cancelled = true; };
   }, [user, month, refresh]);
 
   useEffect(() => {
@@ -122,13 +126,13 @@ export function FinAnalyticsApp() {
   }, [user, ledgerQuery, ledgerVersion]);
 
   function updateLedgerQuery(changes: Partial<LedgerQuery>) {
-    setLedgerQuery((previous) => ({ ...previous, ...changes, offset: changes.offset ?? 0 }));
+    setLedgerQuery((p) => ({ ...p, ...changes, offset: changes.offset ?? 0 }));
     setEditingTransaction(null);
   }
 
   const monthLabel = useMemo(() => {
-    const [year, number] = month.split("-").map(Number);
-    return new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric" }).format(new Date(year, number - 1, 1));
+    const [y, m] = month.split("-").map(Number);
+    return new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric" }).format(new Date(y, m - 1, 1));
   }, [month]);
 
   async function submitActivityFeedback(flag: ActivityFlag, decision: "expected" | "not_useful", rememberAs: "none" | "trusted" | "recurring" = "none") {
@@ -146,36 +150,12 @@ export function FinAnalyticsApp() {
     }
   }
 
-  async function handleEmailAuth(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!firebaseAuth) return;
-    setError("");
-    try {
-      if (isCreatingAccount) await createUserWithEmailAndPassword(firebaseAuth, email, password);
-      else await signInWithEmailAndPassword(firebaseAuth, email, password);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Sign-in failed.");
-    }
-  }
-
-  async function handleGoogleSignIn() {
-    if (!firebaseAuth) return;
-    setError("");
-    try {
-      await signInWithPopup(firebaseAuth, new GoogleAuthProvider());
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Google sign-in failed.");
-    }
-  }
-
-  async function handleCreateTransaction(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function handleCreateTransaction(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
     if (!user) return;
-    const formElement = event.currentTarget;
-    const form = new FormData(formElement);
-    setSaving(true);
-    setError("");
-    setNotice("");
+    const el = e.currentTarget;
+    const form = new FormData(el);
+    setSaving(true); setError(""); setNotice("");
     try {
       await createTransaction(user, {
         transaction_date: String(form.get("date")),
@@ -185,23 +165,19 @@ export function FinAnalyticsApp() {
         category: String(form.get("category")),
         remember_category: form.has("remember-category"),
       });
-      formElement.reset();
+      el.reset();
       setNotice("Transaction added to your ledger.");
       await refresh(user, month);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not save the transaction.");
-    } finally {
-      setSaving(false);
-    }
+    } finally { setSaving(false); }
   }
 
-  async function handleUpdateTransaction(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function handleUpdateTransaction(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
     if (!user || !editingTransaction) return;
-    const form = new FormData(event.currentTarget);
-    setTransactionActionId(editingTransaction.id);
-    setError("");
-    setNotice("");
+    const form = new FormData(e.currentTarget);
+    setTransactionActionId(editingTransaction.id); setError(""); setNotice("");
     try {
       await updateTransaction(user, editingTransaction.id, {
         transaction_date: String(form.get("edit-date")),
@@ -216,193 +192,386 @@ export function FinAnalyticsApp() {
       await refresh(user, month);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not update the transaction.");
-    } finally {
-      setTransactionActionId(null);
-    }
+    } finally { setTransactionActionId(null); }
   }
 
-  async function handleDeleteTransaction(transaction: Transaction) {
-    if (!user || !window.confirm(`Delete “${transaction.description}” from your ledger? This cannot be undone.`)) return;
-    setTransactionActionId(transaction.id);
-    setError("");
-    setNotice("");
+  async function handleDeleteTransaction(t: Transaction) {
+    if (!user || !window.confirm(`Delete "${t.description}" from your ledger? This cannot be undone.`)) return;
+    setTransactionActionId(t.id); setError(""); setNotice("");
     try {
-      await deleteTransaction(user, transaction.id);
-      if (editingTransaction?.id === transaction.id) setEditingTransaction(null);
+      await deleteTransaction(user, t.id);
+      if (editingTransaction?.id === t.id) setEditingTransaction(null);
       setNotice("Transaction deleted.");
       await refresh(user, month);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not delete the transaction.");
-    } finally {
-      setTransactionActionId(null);
-    }
+    } finally { setTransactionActionId(null); }
   }
 
-  if (!authReady) return <main className="center-page"><p className="muted">Loading FinAnalytics…</p></main>;
-
-  if (!firebaseConfigured || !firebaseAuth) {
-    return (
-      <main className="center-page">
-        <section className="setup-card">
-          <Brand />
-          <p className="eyebrow">Local setup</p>
-          <h1>Connect Firebase to start</h1>
-          <p className="muted">Copy <code>.env.example</code> to <code>.env.local</code> in <code>frontend/</code>, then add your Firebase web app settings. Enable Email/Password and Google providers in Firebase Authentication.</p>
-        </section>
-      </main>
-    );
+  if (!authReady) {
+    return <main className="grid min-h-screen place-items-center"><p className="text-muted">Loading FinAnalytics…</p></main>;
   }
 
-  if (!user) {
-    return (
-      <main className="center-page">
-        <section className="auth-card">
-          <Brand />
-          <p className="eyebrow">Your money, in focus</p>
-          <h1>{isCreatingAccount ? "Create your account" : "Welcome back"}</h1>
-          <p className="muted">A clearer view of your finances starts here.</p>
-          <button className="button button-secondary full-width" onClick={handleGoogleSignIn}>Continue with Google</button>
-          <div className="divider"><span>or continue with email</span></div>
-          <form className="form-stack" onSubmit={handleEmailAuth}>
-            <label>Email<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" required /></label>
-            <label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete={isCreatingAccount ? "new-password" : "current-password"} minLength={6} required /></label>
-            <button className="button button-primary full-width" type="submit">{isCreatingAccount ? "Create account" : "Sign in"}</button>
-          </form>
-          <button className="text-button" onClick={() => setIsCreatingAccount((value) => !value)}>
-            {isCreatingAccount ? "Already have an account? Sign in" : "New to FinAnalytics? Create an account"}
-          </button>
-          {error && <p className="error-message" role="alert">{error}</p>}
-        </section>
-      </main>
-    );
-  }
+  if (!user) return null; // redirecting to /login
 
-  const maxCategory = Math.max(1, ...(summary?.category_totals.map((item) => item.amount_paise) ?? []));
+  const maxCategory = Math.max(1, ...(summary?.category_totals.map((i) => i.amount_paise) ?? []));
+  const net = summary?.net_paise ?? 0;
+
+  const navItems = [
+    { id: "overview",         label: "Overview",             icon: LayoutGrid },
+    { id: "transactions",     label: "Transactions",         icon: ArrowLeftRight },
+    { id: "category-review",  label: "Smart categorization", icon: Sparkles },
+    { id: "imports",          label: "Import statement",     icon: Upload },
+    { id: "insights",         label: "Insights",             icon: Lightbulb, disabled: true },
+  ];
 
   return (
-    <div className="app-shell">
-      <aside className="sidebar">
-        <Brand />
-        <p className="nav-label">WORKSPACE</p>
-        <nav aria-label="Main navigation">
-          <a className={`nav-link ${activeSection === "overview" ? "active" : ""}`} href="#overview"><span className="nav-icon">◫</span> Overview</a>
-          <a className={`nav-link ${activeSection === "transactions" ? "active" : ""}`} href="#transactions"><span className="nav-icon">↕</span> Transactions</a>
-          <a className={`nav-link ${activeSection === "category-review" ? "active" : ""}`} href="#category-review"><span className="nav-icon">▦</span> Smart categorization</a>
-          <a className={`nav-link ${activeSection === "imports" ? "active" : ""}`} href="#imports"><span className="nav-icon">⇧</span> Import statement</a>
-          <a className="nav-link disabled" aria-disabled="true"><span className="nav-icon">◎</span> Insights <span className="soon">Soon</span></a>
+    <div className="min-h-screen md:grid md:grid-cols-[248px_1fr]">
+      {/* Sidebar */}
+      <aside className="hidden md:flex sticky top-0 h-screen flex-col border-r border-border bg-surface px-4 py-6">
+        <div className="flex items-center gap-2 px-2">
+          <div className="grid h-8 w-8 place-items-center rounded-lg bg-teal text-black font-bold">₹</div>
+          <span className="font-bold tracking-tight">FinAnalytics</span>
+        </div>
+        <p className="mt-10 mb-3 px-3 text-[10px] font-bold uppercase tracking-widest text-muted">Workspace</p>
+        <nav className="grid gap-1">
+          {navItems.map(({ id, label, icon: Icon, disabled }) => {
+            const active = activeSection === id;
+            return (
+              <a
+                key={id}
+                href={disabled ? undefined : `#${id}`}
+                aria-disabled={disabled}
+                className={cn(
+                  "group flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors",
+                  disabled ? "text-muted/40 cursor-default" : "text-muted hover:text-ink hover:bg-raised",
+                  active && "bg-teal/10 text-teal-glow border border-teal/20",
+                )}
+              >
+                <Icon className="h-4 w-4" />
+                <span>{label}</span>
+                {disabled && <span className="ml-auto text-[9px] uppercase tracking-wider">Soon</span>}
+              </a>
+            );
+          })}
         </nav>
-        <div className="sidebar-bottom">
-          <div className="profile-row"><span className="avatar">{user.email?.[0]?.toUpperCase() ?? "U"}</span><span className="profile-email">{user.email}</span></div>
-          <button className="text-button signout" onClick={() => firebaseAuth && void signOut(firebaseAuth)}>Sign out</button>
+        <div className="mt-auto border-t border-border pt-4">
+          <div className="flex items-center gap-2 px-1">
+            <div className="grid h-8 w-8 place-items-center rounded-full bg-teal/15 text-teal-glow text-sm font-bold">
+              {user.email?.[0]?.toUpperCase() ?? "U"}
+            </div>
+            <div className="flex-1 overflow-hidden text-xs text-muted">{user.email}</div>
+          </div>
+          <button
+            onClick={() => void signOutAndLeave()}
+            className="mt-3 inline-flex items-center gap-2 pl-2 text-xs text-muted hover:text-ink"
+          >
+            <LogOut className="h-3 w-3" /> Sign out
+          </button>
         </div>
       </aside>
 
-      <main className="main-content" id="overview">
-        <header className="topbar">
-          <div><p className="eyebrow">PERSONAL FINANCE</p><h1>Overview</h1></div>
-          <label className="month-picker">Month <input type="month" value={month} onChange={(event) => setMonth(event.target.value)} aria-label="Select dashboard month" /></label>
-        </header>
+      {/* Mobile top bar */}
+      <header className="md:hidden sticky top-0 z-10 flex items-center justify-between border-b border-border bg-surface/95 backdrop-blur px-4 py-3">
+        <div className="flex items-center gap-2 font-bold">
+          <div className="grid h-7 w-7 place-items-center rounded-lg bg-teal text-black">₹</div>
+          FinAnalytics
+        </div>
+        <button onClick={() => void signOutAndLeave()} className="text-xs text-muted">
+          Sign out
+        </button>
+      </header>
 
-        {error && <p className="notice error-message" role="alert">{error}</p>}
-        {notice && <p className="notice success-message" role="status">{notice}</p>}
+      {/* Main */}
+      <main className="px-4 py-6 md:px-10 md:py-10 max-w-[1440px]">
+        <div className="flex items-end justify-between gap-4 mb-6" id="overview">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-widest text-teal-glow">Personal finance</p>
+            <h1 className="mt-1 text-3xl font-bold tracking-tight">Overview</h1>
+          </div>
+          <Label className="text-right">Month
+            <Input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="h-9 w-40" />
+          </Label>
+        </div>
 
-        <section className="summary-grid" aria-label={`${monthLabel} account summary`}>
-          <SummaryCard label="Money in" amount={summary?.inflow_paise ?? 0} tone="positive" loading={loadingData} />
-          <SummaryCard label="Money out" amount={summary?.outflow_paise ?? 0} tone="neutral" loading={loadingData} />
-          <SummaryCard label="Net cash flow" amount={summary?.net_paise ?? 0} tone={(summary?.net_paise ?? 0) >= 0 ? "positive" : "negative"} loading={loadingData} />
+        {error && <p className="mb-4 rounded-md border border-red/30 bg-red/10 px-3 py-2 text-sm text-red" role="alert">{error}</p>}
+        {notice && <p className="mb-4 rounded-md border border-teal/30 bg-teal/10 px-3 py-2 text-sm text-teal-glow" role="status">{notice}</p>}
+
+        <section aria-label={`${monthLabel} account summary`} className="grid gap-3 sm:grid-cols-3 mb-4">
+          <SummaryCard label="Money in"      amount={summary?.inflow_paise  ?? 0} icon={TrendingUp}   tone="positive" loading={loadingData} />
+          <SummaryCard label="Money out"     amount={summary?.outflow_paise ?? 0} icon={TrendingDown} tone="neutral"  loading={loadingData} />
+          <SummaryCard label="Net cash flow" amount={net}                         icon={Wallet}       tone={net >= 0 ? "positive" : "negative"} loading={loadingData} />
         </section>
 
         <MonthlyTrends user={user} month={month} revision={ledgerVersion} />
 
-        <section className="panel review-panel" id="review">
-          <div className="panel-heading"><div><p className="eyebrow">ACTIVITY CHECK</p><h2>Unusual activity review</h2></div><span className="count-chip">{activityFlags.length} to review</span></div>
-          <p className="review-explainer">Flags compare activity with your recent history and look for repeated similar payments. These are review prompts, not fraud alerts.</p>
-          {activityFlags.length ? <div className="review-list">{activityFlags.map((flag) => <article className="review-item" key={flag.transaction_id}>
-            <div className="review-title"><strong>{flag.description}</strong><span className={`amount-${flag.direction}`}>{flag.direction === "inflow" ? "+" : "−"}{formatMoney(flag.amount_paise)}</span></div>
-            <p>{flag.reasons.map((reason) => reason.text).join(" ")}{flag.history_samples < 5 ? " Limited history is available for this payee; no personal amount baseline was used." : ""}</p>
-            <div className="review-actions"><button className="button button-secondary" type="button" disabled={transactionActionId === flag.transaction_id} onClick={() => void submitActivityFeedback(flag, "expected")}>Expected</button><button className="button button-secondary" type="button" disabled={transactionActionId === flag.transaction_id} onClick={() => void submitActivityFeedback(flag, "not_useful")}>Not useful</button><button className="text-button" type="button" disabled={transactionActionId === flag.transaction_id} onClick={() => void submitActivityFeedback(flag, "expected", "trusted")}>Trust payee</button><button className="text-button" type="button" disabled={transactionActionId === flag.transaction_id} onClick={() => void submitActivityFeedback(flag, "expected", "recurring")}>Recurring</button></div>
-          </article>)}</div> : <EmptyState title="Nothing unusual to review" body="Large or frequently repeated transactions will appear here." />}
-        </section>
-
-        <section className="content-grid">
-          <article className="panel category-panel">
-            <div className="panel-heading"><div><p className="eyebrow">SPENDING BREAKDOWN</p><h2>By category</h2></div><span className="period-chip">{monthLabel}</span></div>
-            {summary?.category_totals.length ? <div className="category-list">
-              {summary.category_totals.map((item) => <div className="category-item" key={item.category}>
-                <div className="category-meta"><span>{item.category}</span><strong>{formatMoney(item.amount_paise)}</strong></div>
-                <div className="bar-track" role="img" aria-label={`${item.category}: ${formatMoney(item.amount_paise)}`}><span className="bar-fill" style={{ width: `${Math.max(3, item.amount_paise / maxCategory * 100)}%` }} /></div>
-              </div>)}
-            </div> : <EmptyState title="Your spending will show here" body="Add a few transactions to see where your money goes." />}
-          </article>
-
-          <article className="panel quick-add-panel">
-            <div className="panel-heading"><div><p className="eyebrow">LEDGER</p><h2>Add a transaction</h2></div><span className="add-mark">＋</span></div>
-            <form className="form-stack transaction-form" onSubmit={handleCreateTransaction}>
-              <label>Description<input name="description" placeholder="e.g. Groceries" maxLength={240} required /></label>
-              <div className="form-row">
-                <label>Amount (₹)<input name="amount" type="number" min="0.01" step="0.01" placeholder="0.00" required /></label>
-                <label>Type<select name="direction"><option value="outflow">Outgoing</option><option value="inflow">Incoming</option></select></label>
-              </div>
-              <div className="form-row">
-                <label>Date<input name="date" type="date" defaultValue={localDateString()} required /></label>
-                <label>Category<select name="category" defaultValue="Uncategorized"><option value="Uncategorized">Automatic</option>{categories.filter((category) => category !== "Uncategorized").map((category) => <option key={category}>{category}</option>)}</select></label>
-              </div>
-              <label className="checkbox-row"><input name="remember-category" type="checkbox" /> Remember selected category for this payee</label>
-              <button className="button button-primary" type="submit" disabled={saving}>{saving ? "Saving…" : "Add transaction"}</button>
-            </form>
-          </article>
-        </section>
-
-        <StatementImport user={user} onImported={() => void refresh(user, month)} />
-
-        <CategoryReview user={user} revision={ledgerVersion} onUpdated={() => void refresh(user, month)} />
-
-        <section className="panel transactions-panel" id="transactions">
-          <div className="panel-heading"><div><p className="eyebrow">YOUR ACTIVITY</p><h2>Transaction ledger</h2></div><span className="count-chip">{ledger.total} transactions</span></div>
-          <div className="ledger-filters">
-            <label className="ledger-search">Search payee or description<input type="search" placeholder="Search transactions" maxLength={240} value={ledgerQuery.search} onChange={(event) => updateLedgerQuery({ search: event.target.value })} /></label>
-            <label>Category<select value={ledgerQuery.category} onChange={(event) => updateLedgerQuery({ category: event.target.value })}><option value="">All categories</option>{Array.from(new Set([...categories, ...ledger.categories])).sort().map((category) => <option key={category}>{category}</option>)}</select></label>
-            <label>Direction<select value={ledgerQuery.direction} onChange={(event) => updateLedgerQuery({ direction: event.target.value as LedgerQuery["direction"] })}><option value="">All activity</option><option value="inflow">Income</option><option value="outflow">Expense</option></select></label>
-            <label>From date<input type="date" value={ledgerQuery.date_from} onChange={(event) => updateLedgerQuery({ date_from: event.target.value })} /></label>
-            <label>To date<input type="date" value={ledgerQuery.date_to} onChange={(event) => updateLedgerQuery({ date_to: event.target.value })} /></label>
-            <label>Sort by<select value={ledgerQuery.sort} onChange={(event) => updateLedgerQuery({ sort: event.target.value as LedgerQuery["sort"] })}><option value="date">Date</option><option value="amount">Amount</option><option value="payee">Payee</option></select></label>
-            <label>Order<select value={ledgerQuery.order} onChange={(event) => updateLedgerQuery({ order: event.target.value as LedgerQuery["order"] })}><option value="desc">{ledgerQuery.sort === "date" ? "Newest first" : ledgerQuery.sort === "payee" ? "Z to A" : "High to low"}</option><option value="asc">{ledgerQuery.sort === "date" ? "Oldest first" : ledgerQuery.sort === "payee" ? "A to Z" : "Low to high"}</option></select></label>
-            <button className="button button-secondary" type="button" onClick={() => { setLedgerQuery(initialLedgerQuery); setEditingTransaction(null); }}>Clear filters</button>
-          </div>
-          {ledgerError && <p className="notice error-message" role="alert">{ledgerError}</p>}
-          {ledgerLoading && <p className="muted" role="status">Loading transactions…</p>}
-          {ledger.items.length ? <div className="ledger-list">{ledger.items.map((transaction) => <article className="ledger-entry" key={transaction.id}>
-            <div className="ledger-row">
-              <div className="ledger-payee"><span className={`transaction-dot ${transaction.direction}`} /><div><strong>{transaction.description}</strong><time dateTime={transaction.transaction_date}>{new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" }).format(new Date(`${transaction.transaction_date}T00:00:00`))}</time></div></div>
-              <span className={`ledger-amount amount-${transaction.direction}`}>{transaction.direction === "inflow" ? "+" : "−"}{formatMoney(transaction.amount_paise)}</span>
-              <label className="ledger-edit-toggle"><input type="checkbox" checked={editingTransaction?.id === transaction.id} disabled={transactionActionId === transaction.id} onChange={(event) => setEditingTransaction(event.target.checked ? transaction : null)} aria-label={`Edit ${transaction.description}`} /><span>Edit</span></label>
+        <Card className="mt-4" id="review">
+          <div className="flex items-center justify-between mb-5">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-widest text-teal-glow">Activity check</p>
+              <h2 className="mt-1 text-lg font-semibold">Unusual activity review</h2>
             </div>
-            {editingTransaction?.id === transaction.id && <form className="edit-transaction-form ledger-editor" onSubmit={handleUpdateTransaction}>
-              <label>Description<input name="edit-description" defaultValue={transaction.description} maxLength={240} required /></label>
-              <label>Date<input name="edit-date" type="date" defaultValue={transaction.transaction_date} required /></label>
-              <label>Amount (₹)<input name="edit-amount" type="number" min="0.01" step="0.01" defaultValue={(transaction.amount_paise / 100).toFixed(2)} required /></label>
-              <label>Direction<select name="edit-direction" defaultValue={transaction.direction}><option value="outflow">Outgoing</option><option value="inflow">Incoming</option></select></label>
-              <label>Category<select name="edit-category" defaultValue={categories.includes(transaction.category) ? transaction.category : ""} required><option value="" disabled>Select a category</option>{categories.map((category) => <option key={category}>{category}</option>)}</select></label>
-              <label className="checkbox-row"><input name="edit-remember-category" type="checkbox" /> Remember category for this payee</label>
-              <div className="transaction-actions"><button className="button button-primary" type="submit" disabled={transactionActionId === transaction.id}>Save</button><button className="button button-secondary" type="button" onClick={() => setEditingTransaction(null)}>Cancel</button><button className="text-button danger-button" type="button" disabled={transactionActionId === transaction.id} onClick={() => void handleDeleteTransaction(transaction)}>Delete</button></div>
-            </form>}
-          </article>)}</div> : !ledgerLoading && !ledgerError && <EmptyState title="No matching transactions" body="Try changing your search or filters." />}
-          <div className="ledger-pagination"><span className="muted">{ledger.total ? `${ledgerQuery.offset + 1}–${Math.min(ledgerQuery.offset + 50, ledger.total)} of ${ledger.total}` : "0 results"}</span><div className="transaction-actions"><button className="button button-secondary" disabled={ledgerQuery.offset === 0 || ledgerLoading} onClick={() => updateLedgerQuery({ offset: Math.max(0, ledgerQuery.offset - 50) })}>Previous</button><button className="button button-secondary" disabled={ledgerQuery.offset + 50 >= ledger.total || ledgerLoading} onClick={() => updateLedgerQuery({ offset: ledgerQuery.offset + 50 })}>Next</button></div></div>
+            <span className="rounded-full border border-border bg-raised px-2.5 py-1 text-[10px] text-muted">
+              {activityFlags.length} to review
+            </span>
+          </div>
+          <p className="mb-4 text-xs text-muted">Flags compare activity with your recent history and look for repeated similar payments. These are review prompts, not fraud alerts.</p>
+          {activityFlags.length ? (
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {activityFlags.map((flag) => (
+                <article key={flag.transaction_id} className="rounded-lg border border-border bg-raised p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <strong className="text-sm">{flag.description}</strong>
+                    <span className={cn("text-sm font-semibold tabular-nums", flag.direction === "inflow" ? "text-teal-glow" : "text-red")}>
+                      {flag.direction === "inflow" ? "+" : "−"}{formatMoney(flag.amount_paise)}
+                    </span>
+                  </div>
+                  <p className="my-3 text-xs text-muted min-h-[2.5rem]">
+                    {flag.reasons.map((r) => r.text).join(" ")}
+                    {flag.history_samples < 5 ? " Limited history is available for this payee; no personal amount baseline was used." : ""}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" variant="secondary" disabled={transactionActionId === flag.transaction_id} onClick={() => void submitActivityFeedback(flag, "expected")}>Expected</Button>
+                    <Button size="sm" variant="secondary" disabled={transactionActionId === flag.transaction_id} onClick={() => void submitActivityFeedback(flag, "not_useful")}>Not useful</Button>
+                    <Button size="sm" variant="ghost"     disabled={transactionActionId === flag.transaction_id} onClick={() => void submitActivityFeedback(flag, "expected", "trusted")}>Trust</Button>
+                    <Button size="sm" variant="ghost"     disabled={transactionActionId === flag.transaction_id} onClick={() => void submitActivityFeedback(flag, "expected", "recurring")}>Recurring</Button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <EmptyState icon={AlertTriangle} title="Nothing unusual to review" body="Large or frequently repeated transactions will appear here." />
+          )}
+        </Card>
+
+        <section className="mt-4 grid gap-4 lg:grid-cols-[1.15fr_0.85fr]">
+          <Card>
+            <div className="flex items-center justify-between mb-5">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-widest text-teal-glow">Spending breakdown</p>
+                <h2 className="mt-1 text-lg font-semibold">By category</h2>
+              </div>
+              <span className="rounded-full border border-border bg-raised px-2.5 py-1 text-[10px] text-muted">{monthLabel}</span>
+            </div>
+            {summary?.category_totals.length ? (
+              <div className="grid gap-4">
+                {summary.category_totals.map((item) => (
+                  <div key={item.category}>
+                    <div className="mb-2 flex items-center justify-between text-xs">
+                      <span>{item.category}</span>
+                      <strong className="tabular-nums">{formatMoney(item.amount_paise)}</strong>
+                    </div>
+                    <div className="h-1.5 overflow-hidden rounded bg-selected" role="img" aria-label={`${item.category}: ${formatMoney(item.amount_paise)}`}>
+                      <div
+                        style={{ width: `${Math.max(3, (item.amount_paise / maxCategory) * 100)}%` }}
+                        className="h-full bg-gradient-to-r from-teal-dim to-teal-glow transition-[width] duration-500"
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : <EmptyState icon={Wallet} title="Your spending will show here" body="Add a few transactions to see where your money goes." />}
+          </Card>
+
+          <Card>
+            <div className="flex items-center justify-between mb-5">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-widest text-teal-glow">Ledger</p>
+                <h2 className="mt-1 text-lg font-semibold">Add a transaction</h2>
+              </div>
+              <div className="grid h-8 w-8 place-items-center rounded-lg bg-teal/10 text-teal-glow"><Plus className="h-4 w-4" /></div>
+            </div>
+            <form className="grid gap-3" onSubmit={handleCreateTransaction}>
+              <Label>Description<Input name="description" placeholder="e.g. Groceries" maxLength={240} required /></Label>
+              <div className="grid grid-cols-2 gap-2">
+                <Label>Amount (₹)<Input name="amount" type="number" min="0.01" step="0.01" placeholder="0.00" required /></Label>
+                <Label>Type<Select name="direction"><option value="outflow">Outgoing</option><option value="inflow">Incoming</option></Select></Label>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <Label>Date<Input name="date" type="date" defaultValue={localDateString()} required /></Label>
+                <Label>Category<Select name="category" defaultValue="Uncategorized">
+                  <option value="Uncategorized">Automatic</option>
+                  {categories.filter((c) => c !== "Uncategorized").map((c) => <option key={c}>{c}</option>)}
+                </Select></Label>
+              </div>
+              <label className="flex items-center gap-2 text-xs text-muted">
+                <input type="checkbox" name="remember-category" className="h-4 w-4 accent-teal" /> Remember category for this payee
+              </label>
+              <Button type="submit" disabled={saving}>{saving ? "Saving…" : "Add transaction"}</Button>
+            </form>
+          </Card>
         </section>
-        <footer className="disclaimer">FinAnalytics insights are informational and are not financial advice.</footer>
+
+        <div id="imports" className="mt-4">
+          <StatementImport user={user} onImported={() => void refresh(user, month)} />
+        </div>
+
+        <div id="category-review" className="mt-4">
+          <CategoryReview user={user} revision={ledgerVersion} onUpdated={() => void refresh(user, month)} />
+        </div>
+
+        <Card className="mt-4" id="transactions">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-widest text-teal-glow">Your activity</p>
+              <h2 className="mt-1 text-lg font-semibold">Transaction ledger</h2>
+            </div>
+            <span className="rounded-full border border-border bg-raised px-2.5 py-1 text-[10px] text-muted">{ledger.total} transactions</span>
+          </div>
+
+          <div className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            <Label className="sm:col-span-2">Search
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+                <Input className="pl-9" type="search" placeholder="Search payee or description" maxLength={240}
+                  value={ledgerQuery.search} onChange={(e) => updateLedgerQuery({ search: e.target.value })} />
+              </div>
+            </Label>
+            <Label>Category
+              <Select value={ledgerQuery.category} onChange={(e) => updateLedgerQuery({ category: e.target.value })}>
+                <option value="">All categories</option>
+                {Array.from(new Set([...categories, ...ledger.categories])).sort().map((c) => <option key={c}>{c}</option>)}
+              </Select>
+            </Label>
+            <Label>Direction
+              <Select value={ledgerQuery.direction} onChange={(e) => updateLedgerQuery({ direction: e.target.value as LedgerQuery["direction"] })}>
+                <option value="">All activity</option><option value="inflow">Income</option><option value="outflow">Expense</option>
+              </Select>
+            </Label>
+            <Label>From<Input type="date" value={ledgerQuery.date_from} onChange={(e) => updateLedgerQuery({ date_from: e.target.value })} /></Label>
+            <Label>To<Input type="date" value={ledgerQuery.date_to} onChange={(e) => updateLedgerQuery({ date_to: e.target.value })} /></Label>
+            <Label>Sort
+              <Select value={ledgerQuery.sort} onChange={(e) => updateLedgerQuery({ sort: e.target.value as LedgerQuery["sort"] })}>
+                <option value="date">Date</option><option value="amount">Amount</option><option value="payee">Payee</option>
+              </Select>
+            </Label>
+            <Label>Order
+              <Select value={ledgerQuery.order} onChange={(e) => updateLedgerQuery({ order: e.target.value as LedgerQuery["order"] })}>
+                <option value="desc">{ledgerQuery.sort === "date" ? "Newest first" : ledgerQuery.sort === "payee" ? "Z to A" : "High to low"}</option>
+                <option value="asc">{ledgerQuery.sort === "date" ? "Oldest first" : ledgerQuery.sort === "payee" ? "A to Z" : "Low to high"}</option>
+              </Select>
+            </Label>
+          </div>
+          <div className="mb-4 flex justify-end">
+            <Button variant="ghost" size="sm" onClick={() => { setLedgerQuery(initialLedgerQuery); setEditingTransaction(null); }}>Clear filters</Button>
+          </div>
+
+          {ledgerError && <p className="mb-3 rounded-md border border-red/30 bg-red/10 px-3 py-2 text-sm text-red">{ledgerError}</p>}
+          {ledgerLoading && <p className="text-sm text-muted">Loading transactions…</p>}
+
+          {ledger.items.length ? (
+            <div className="grid gap-2">
+              {ledger.items.map((t) => (
+                <article key={t.id} className="overflow-hidden rounded-lg border border-border bg-raised">
+                  <div className="flex items-center gap-4 p-3">
+                    <div className="flex min-w-0 flex-1 items-center gap-3">
+                      <span className={cn("grid h-8 w-8 flex-none place-items-center rounded-full",
+                        t.direction === "inflow" ? "bg-teal/15 text-teal-glow" : "bg-red/10 text-red")}>
+                        {t.direction === "inflow" ? <ArrowDownRight className="h-4 w-4" /> : <ArrowUpRight className="h-4 w-4" />}
+                      </span>
+                      <div className="min-w-0">
+                        <strong className="block truncate text-sm">{t.description}</strong>
+                        <time className="block text-xs text-muted" dateTime={t.transaction_date}>
+                          {new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" }).format(new Date(`${t.transaction_date}T00:00:00`))}
+                        </time>
+                      </div>
+                    </div>
+                    <span className={cn("whitespace-nowrap font-semibold tabular-nums", t.direction === "inflow" ? "text-teal-glow" : "text-red")}>
+                      {t.direction === "inflow" ? "+" : "−"}{formatMoney(t.amount_paise)}
+                    </span>
+                    <label className="flex items-center gap-1.5 text-xs text-muted">
+                      <input type="checkbox" className="h-4 w-4 accent-teal"
+                        checked={editingTransaction?.id === t.id}
+                        disabled={transactionActionId === t.id}
+                        onChange={(e) => setEditingTransaction(e.target.checked ? t : null)}
+                        aria-label={`Edit ${t.description}`} />
+                      Edit
+                    </label>
+                  </div>
+                  {editingTransaction?.id === t.id && (
+                    <form onSubmit={handleUpdateTransaction} className="grid gap-3 border-t border-border p-4 sm:grid-cols-3">
+                      <Label className="sm:col-span-3">Description<Input name="edit-description" defaultValue={t.description} maxLength={240} required /></Label>
+                      <Label>Date<Input name="edit-date" type="date" defaultValue={t.transaction_date} required /></Label>
+                      <Label>Amount (₹)<Input name="edit-amount" type="number" min="0.01" step="0.01" defaultValue={(t.amount_paise / 100).toFixed(2)} required /></Label>
+                      <Label>Direction<Select name="edit-direction" defaultValue={t.direction}><option value="outflow">Outgoing</option><option value="inflow">Incoming</option></Select></Label>
+                      <Label className="sm:col-span-3">Category
+                        <Select name="edit-category" defaultValue={categories.includes(t.category) ? t.category : ""} required>
+                          <option value="" disabled>Select a category</option>
+                          {categories.map((c) => <option key={c}>{c}</option>)}
+                        </Select>
+                      </Label>
+                      <label className="flex items-center gap-2 text-xs text-muted sm:col-span-3">
+                        <input type="checkbox" name="edit-remember-category" className="h-4 w-4 accent-teal" /> Remember category for this payee
+                      </label>
+                      <div className="flex gap-2 sm:col-span-3 justify-end">
+                        <Button type="submit" disabled={transactionActionId === t.id}>Save</Button>
+                        <Button type="button" variant="secondary" onClick={() => setEditingTransaction(null)}>Cancel</Button>
+                        <Button type="button" variant="danger" disabled={transactionActionId === t.id} onClick={() => void handleDeleteTransaction(t)}>Delete</Button>
+                      </div>
+                    </form>
+                  )}
+                </article>
+              ))}
+            </div>
+          ) : !ledgerLoading && !ledgerError ? (
+            <EmptyState icon={Search} title="No matching transactions" body="Try changing your search or filters." />
+          ) : null}
+
+          <div className="mt-4 flex items-center justify-between text-xs">
+            <span className="text-muted">
+              {ledger.total ? `${ledgerQuery.offset + 1}–${Math.min(ledgerQuery.offset + 50, ledger.total)} of ${ledger.total}` : "0 results"}
+            </span>
+            <div className="flex gap-2">
+              <Button size="sm" variant="secondary" disabled={ledgerQuery.offset === 0 || ledgerLoading}
+                onClick={() => updateLedgerQuery({ offset: Math.max(0, ledgerQuery.offset - 50) })}>Previous</Button>
+              <Button size="sm" variant="secondary" disabled={ledgerQuery.offset + 50 >= ledger.total || ledgerLoading}
+                onClick={() => updateLedgerQuery({ offset: ledgerQuery.offset + 50 })}>Next</Button>
+            </div>
+          </div>
+        </Card>
+
+        <footer className="mt-10 py-6 text-center text-[10px] text-muted">
+          FinAnalytics insights are informational and are not financial advice.
+        </footer>
       </main>
     </div>
   );
 }
 
-function Brand() {
-  return <div className="brand"><span className="brand-mark">F</span><span>Fin<span className="brand-accent">Analytics</span></span></div>;
+function SummaryCard({
+  label, amount, icon: Icon, tone, loading,
+}: {
+  label: string; amount: number; icon: typeof TrendingUp;
+  tone: "positive" | "negative" | "neutral"; loading: boolean;
+}) {
+  const color = tone === "positive" ? "text-teal-glow" : tone === "negative" ? "text-red" : "text-ink";
+  return (
+    <Card>
+      <div className="flex items-center justify-between">
+        <p className="text-xs text-muted">{label}</p>
+        <div className={cn("grid h-8 w-8 place-items-center rounded-lg", tone === "positive" ? "bg-teal/10 text-teal-glow" : tone === "negative" ? "bg-red/10 text-red" : "bg-raised text-muted")}>
+          <Icon className="h-4 w-4" />
+        </div>
+      </div>
+      <div className={cn("mt-4 text-3xl font-bold tracking-tight tabular-nums", color)}>
+        {loading ? "—" : formatMoney(amount)}
+      </div>
+      <p className="mt-2 text-[11px] text-muted">
+        INR · {tone === "positive" ? "Healthy movement" : tone === "negative" ? "Review your outflow" : "This month"}
+      </p>
+    </Card>
+  );
 }
 
-function SummaryCard({ label, amount, tone, loading }: { label: string; amount: number; tone: "positive" | "negative" | "neutral"; loading: boolean }) {
-  return <article className="panel summary-card"><p className="summary-label">{label}</p><p className={`summary-value ${tone}`}>{loading ? "—" : formatMoney(amount)}</p><p className="summary-foot">INR · {tone === "positive" ? "Healthy movement" : tone === "negative" ? "Review your outflow" : "This month"}</p></article>;
+function EmptyState({ icon: Icon, title, body }: { icon: typeof Wallet; title: string; body: string }) {
+  return (
+    <div className="grid place-items-center gap-2 py-10 text-center">
+      <div className="grid h-10 w-10 place-items-center rounded-full bg-teal/10 text-teal-glow"><Icon className="h-5 w-5" /></div>
+      <h3 className="text-sm font-semibold">{title}</h3>
+      <p className="max-w-xs text-xs text-muted">{body}</p>
+    </div>
+  );
 }
 
-function EmptyState({ title, body }: { title: string; body: string }) {
-  return <div className="empty-state"><span className="empty-icon">↗</span><h3>{title}</h3><p>{body}</p></div>;
-}
+// suppress unused-import TS error in rare builds
+void formatMoneyNoSymbol;

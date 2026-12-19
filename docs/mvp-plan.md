@@ -1,5 +1,7 @@
 # FinAnalytics MVP plan
 
+> **Status (Dec 2026):** the stack moved to Go + MongoDB. Account creation and sign-in are live; the ledger, imports, dashboard and activity-review sections below describe the behaviour to rebuild on the new stack. See [ADR 0001](decisions/0001-go-mongo-stack.md).
+
 ## Goal
 
 Deliver an India-first, INR personal finance product that lets a user import or enter transactions, understand monthly cash flow, and review clear prompts about unusually large or repetitive activity. Treat imported data as user-provided records; there are no direct bank integrations or money movement in this MVP.
@@ -8,7 +10,7 @@ Deliver an India-first, INR personal finance product that lets a user import or 
 
 ### 1. Account and privacy basics
 
-- Firebase Authentication with email/password and Google sign-in; include Apple sign-in in the first release if required by launch platforms.
+- Email/password sign-in on the Go API, with passwords hashed using Argon2id + a server-side pepper, sessions signed as JWTs in an httpOnly cookie. Google / Apple sign-in are not planned for this release. See [architecture](architecture.md).
 - Enforce user ownership on every transaction, import, insight, and account endpoint.
 - Provide account-level controls for deleting an import and its derived transactions; define full account deletion before external launch.
 

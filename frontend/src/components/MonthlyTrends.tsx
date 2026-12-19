@@ -1,6 +1,6 @@
 "use client";
 
-import type { User } from "firebase/auth";
+import type { User } from "@/lib/auth";
 import { useEffect, useMemo, useState } from "react";
 import { getTrends, type TrendMonth } from "@/lib/api";
 

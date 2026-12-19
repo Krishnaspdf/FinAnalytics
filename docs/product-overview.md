@@ -4,7 +4,7 @@
 
 - **Name:** FinAnalytics
 - **Description:** Intelligent personal finance and transaction intelligence platform
-- **Stage:** Early working foundation; manual transaction entry, monthly dashboard, and statement imports are implemented
+- **Stage:** Account layer live on Go + MongoDB; the landing page is a scroll-driven cinematic. Manual entry, dashboard, trends, activity review and statement imports are being rebuilt after a stack change — see [ADR 0001](decisions/0001-go-mongo-stack.md)
 - **Product owner:** Krishnaspdf
 - **Initial market:** India
 - **Initial currency:** INR
@@ -27,7 +27,7 @@ FinAnalytics is for people who want to review and understand their income, spend
 
 ## Planned capabilities
 
-1. **Identity and profiles:** Google, Apple, and email/password sign-in; secure sessions; protected APIs; personal finance profiles.
+1. **Identity and profiles:** email/password sign-in with Argon2id-hashed passwords and signed session cookies; protected APIs; personal finance profiles. Google / Apple sign-in are not in the initial release.
 2. **Financial dashboard:** INR income and expenditure, monthly cash flow, category spending, transaction history, and visualizations.
 3. **Transaction management:** manual entry; PDF, CSV, and Excel imports; automatic categorization; duplicate detection; search, filters, and sorting.
 4. **Financial intelligence:** large-amount and repetitive-activity review prompts, explainable alerts, spending analysis, personalized insights, and monthly forecasts.

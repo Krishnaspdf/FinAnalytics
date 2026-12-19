@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import type { User } from "firebase/auth";
+import type { User } from "@/lib/auth";
 
 import {
   confirmStatement,

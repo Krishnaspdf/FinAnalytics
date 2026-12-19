@@ -1,4 +1,19 @@
-# FinAnalytics
+<p align="center">
+      <img
+        src="./frontend/public/icon.png"
+        width="200"
+        height="200"
+      />
+    </p>
+
+# <p align="center">FinAnalytics</p>
+
+
+## Preview
+
+<p align="center">
+    <img src="./frontend//public/pages/landing.png" width="900" height="400" />
+</p>
 
 ### Intelligent Personal Finance & Transaction Intelligence Platform
 
@@ -6,27 +21,22 @@ India-first personal finance analytics, starting with manual transaction entry a
 
 ## Current foundation
 
-- Next.js frontend with Firebase email/password and Google sign-in.
-- FastAPI API that verifies Firebase ID tokens.
-- PostgreSQL transaction ledger with amounts stored as integer paise.
-- Monthly INR inflow, outflow, net cash flow, spending categories, and transaction list.
-- PDF, CSV, and Excel statement imports with column mapping, preview, confirmation, and duplicate skipping.
-- Docker Compose services for PostgreSQL and Redis.
-- Dark interface following the [FinAnalytics design direction](DESIGN.md).
+- Next.js frontend with a scroll-driven landing page and an email/password sign-in modal.
+- Go API (`backend/`) on the standard library router, with MongoDB (`finanalytics` database, `users` collection).
+- Passwords hashed with Argon2id (random salt per password) plus a server-side pepper; sessions are signed JWTs in an httpOnly cookie.
+- The Next dev server proxies `/api/v1/*` to the API, so the session cookie stays first-party.
 
-The current slice supports manual entry and statement imports. Scanned PDF OCR, anomaly prompts, subscriptions, and AI features remain planned. See [MVP plan](docs/mvp-plan.md).
+The ledger, statement-import and insight features were Python/Postgres and are being rebuilt on Go + MongoDB. Postgres will come back only for payments. See [MVP plan](docs/mvp-plan.md).
 
 ## Local setup
 
 ### Prerequisites
 
+- Go 1.26 or newer
 - Node.js 20.9 or newer and pnpm
-- Python 3.12
-- Docker Desktop
-- A Firebase project with Email/Password and Google sign-in enabled
-- A Firebase Admin service account for local API token verification
+- A MongoDB connection string
 
-### 1. Configure local environment
+### 1. Configure the environment
 
 From the repository root:
 
@@ -34,44 +44,27 @@ From the repository root:
 cp .env.example .env
 ```
 
-If you change `POSTGRES_PASSWORD`, update the password in `DATABASE_URL` to the same value. Keep this local-only. Set `FIREBASE_SERVICE_ACCOUNT_PATH` to the absolute path of your Firebase Admin service-account JSON file. Do not put that file in this repository.
-
-Create `frontend/.env.local` with the frontend values from `.env.example`:
+Set `MONGODB_URI`, then generate the two secrets:
 
 ```bash
-cat > frontend/.env.local <<'FRONTEND_ENV'
-NEXT_PUBLIC_API_BASE_URL=
-NEXT_PUBLIC_FIREBASE_API_KEY=your-web-api-key
-NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=your-project.firebaseapp.com
-NEXT_PUBLIC_FIREBASE_PROJECT_ID=your-firebase-project-id
-NEXT_PUBLIC_FIREBASE_APP_ID=your-web-app-id
-FRONTEND_ENV
+openssl rand -base64 48   # JWT_SECRET
+openssl rand -base64 48   # PASSWORD_PEPPER
 ```
 
-The web config is available in Firebase Console → Project settings → Your apps. Enable Email/Password and Google under Authentication → Sign-in method.
+Never rotate `PASSWORD_PEPPER` once real users exist: every stored password depends on it.
 
-### 2. Start local services
-
-```bash
-docker compose up -d
-```
-
-### 3. Start the API
+### 2. Start the API
 
 ```bash
 cd backend
-python3.12 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-alembic upgrade head
-uvicorn app.main:app --reload
+go run .
 ```
 
-The API health endpoint is `http://localhost:8000/health`; interactive API docs are at `http://localhost:8000/docs`.
+It listens on `http://localhost:8000` (`GET /health`). Auth routes: `POST /api/v1/auth/signup`, `POST /api/v1/auth/login`, `POST /api/v1/auth/logout`, `GET /api/v1/auth/me`. Run `go test ./...` for the hashing and session tests.
 
-### 4. Start the frontend
+### 3. Start the frontend
 
-In a second terminal, from the repository root:
+In a second terminal:
 
 ```bash
 cd frontend
@@ -79,7 +72,9 @@ pnpm install
 pnpm dev
 ```
 
-Open `http://localhost:3000`, create an account or sign in, then add an inflow or outflow transaction. The dashboard shows the selected month's totals and spending breakdown.
+Open `http://localhost:3000` and use **Get started** to create an account. `/login` opens the same modal directly.
+
+Or run everything with `docker compose up --build`.
 
 ## Documentation
 

@@ -221,10 +221,10 @@ const MAX_FLOW = 92000;
 
 function MonthCard({ i, m, rot, R }: { i: number; m: Month; rot: MotionValue<number>; R: number }) {
   const base = i * 30;
-  // 3D-rotated flat cards project to a 1px strip past ~30° off-axis, and any
-  // fill/shadow/filter on that strip renders as a hairline rectangle. Cap the
-  // visible window tight and snap the card out of the DOM at the boundary.
-  const CONE = 25;
+  // Cards are spaced every 30° on the ring; a 45° cone keeps the current card
+  // plus its two neighbours visible (three at a time). Snap the card out of
+  // the DOM at the boundary so edge-on artefacts never render.
+  const CONE = 45;
   const offset = useTransform(rot, (r) => {
     let a = (((base + r) % 360) + 360) % 360;
     if (a > 180) a -= 360;
